@@ -6,6 +6,25 @@ Start with a ride in [New York](https://wilsonwu-ai.github.io/transit-live/?city
 
 Choose a network. Tap a vehicle for upcoming stops and **Ride along** to follow it. **Whole line** fits the route and shows other trips. Search for a stop or use **Near me** to see arrivals. Location is used in the browser. The bell opens service alerts and recent rider observations.
 
+## Underground
+
+[New York network](https://wilsonwu-ai.github.io/transit-live/?city=nyc&underground=1) · [Ride in New York](https://wilsonwu-ai.github.io/transit-live/?city=nyc&underground=1&ride=1) · [Toronto network](https://wilsonwu-ai.github.io/transit-live/?city=toronto&underground=1) · [Ride in Toronto](https://wilsonwu-ai.github.io/transit-live/?city=toronto&underground=1&ride=1)
+
+Tap a moving light to follow a train, or enter from the street map with **Follow underground**. A short-lived handoff in session storage keeps the current transit snapshot available during the page switch. Use **View** to cycle through Chase, Side, Cab and Skyline. Drag the train view to orbit, scroll to zoom or tap **Watch** for an automatic tour. Tap the destination for upcoming stops and reports. The X returns to the network.
+
+The original night map and 3D models were inspired by [Jake’s NYC Underground](https://jakerome.me/underground) and [his video](https://x.com/jake_baked_cake/status/2135429538020557126). The ride uses a Three.js cutaway with local street and building geometry from OpenFreeMap, an illustrative train, nearby tracks and other trips. Scene transition and framing techniques draw on [Amir Mušić’s Veyra](https://github.com/amirmushichge/veyra-interactive-car). The count reflects the trips currently displayed, including any schedule estimates.
+
+The vertical profile is illustrative. The renderer smooths relative track levels from OpenStreetMap and uses [MTA station structure types](https://data.ny.gov/Transportation/MTA-Subway-Stations/39hk-dx4f) for New York gaps. Multiple lines may share one grid cell. Depths, track spacing, platforms, consist lengths, tunnel design and lighting are visual approximations. The application does not measure train depth or reproduce individual stations.
+
+### Structure data
+
+The OpenStreetMap track grid in `src/structures.json` is derived from [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). It contains 40 m grid cells keyed by relative level, plus a separate MTA structure lookup. The snapshot can be regenerated offline with `python3 scripts/structures.py INPUT_DIRECTORY` from these files.
+
+* `nyc.json` and `toronto.json` are Overpass JSON exports of railway ways using `out geom`. The New York selection covers `railway=subway` within `40.485,-74.27,40.92,-73.69`. Toronto covers `railway=subway` and `railway=light_rail` within `43.59,-79.65,43.82,-79.21`.
+* `stations.json` is the [MTA Subway Stations JSON export](https://data.ny.gov/resource/39hk-dx4f.json?$limit=1000).
+
+Use `BASE=http://localhost:5173/ node test/underground-browser.mjs` to check the street map handoff, cameras, report form, search, Watch and navigation with Chrome. Adjust the port to match Vite.
+
 ## Rider reports
 
 Open the report picker in [New York](https://wilsonwu-ai.github.io/transit-live/?city=nyc&reports=1) or [Toronto](https://wilsonwu-ai.github.io/transit-live/?city=toronto&reports=1). The design draws on [Subwaze Reports](https://x.com/gritty_grossman/status/2135376893062828216).

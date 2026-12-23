@@ -1,5 +1,7 @@
 import "./style.css";
 import "./reports.css";
+import "./underground.css";
+import { underground, undergroundHome } from "./underground";
 import { riderReports } from "./report-ui";
 import { labels, tripKey, visible } from "./reports";
 import {
@@ -20,6 +22,7 @@ import {
   ChevronRight,
   TrainFrontTunnel,
   ChevronUp,
+  Layers,
   Search,
   RotateCcw,
   Eye,
@@ -29,7 +32,7 @@ import {
 } from "lucide";
 import { position, distance, now, viewTime } from "./engine";
 import { createMap, dark } from "./map";
-import { load, update, getAlerts } from "./source";
+import { load, update, getAlerts, saveRide, takeRide } from "./source";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) =>
@@ -58,6 +61,10 @@ function icon(paths) {
     "</svg>"
   );
 }
+const params = new URLSearchParams(location.search);
+const night = params.get("underground") === "1";
+document.body.classList.toggle("night", night);
+let sub;
 const city =
     new URLSearchParams(location.search).get("city") === "toronto"
       ? "toronto"
@@ -143,7 +150,7 @@ const row = (html, attr = "") =>
   '<button class="row" ' + attr + ">" + html + icon(ChevronRight) + "</button>";
 const text = (s) => '<p class="text">' + s + "</p>";
 const tag = (s) => '<span class="tag">' + s + "</span>";
-const cityHref = (c) => "?city=" + c;
+const cityHref = (c) => "?city=" + c + (night ? "&underground=1" : "");
 function toast(s, undo) {
   clearTimeout(toastTimer);
   $("#toast").textContent = s;
@@ -182,7 +189,8 @@ modal.onclick = (e) => {
       modal.close();
   }
 };
-document.title = "Trackside · " + title + " " + agency;
+document.title =
+  "Trackside · " + title + " " + agency + (night ? " Underground" : "");
 $(".brand").href = cityHref(city);
 $("#city").innerHTML = title + icon(ChevronDown);
 $("#city").onclick = () =>
@@ -222,14 +230,25 @@ $("#modes").innerHTML = Object.entries(networks)
       '<button data-mode="' + key + '">' + icon(img) + label + "</button>",
   )
   .join("");
+if (!night) {
+  $("#find").insertAdjacentHTML(
+    "beforeend",
+    '<a id="underground" href="?city=' +
+      city +
+      '&underground=1">' +
+      icon(Layers) +
+      "Underground</a>",
+  );
+}
 const ui = createMap(
-  home,
+  night ? undergroundHome(to) : home,
   (v) => pick(v),
   showStop,
   () => {
     riding = false;
     renderSheet();
   },
+  night,
 );
 const map = ui.map;
 function ease(opts) {
@@ -260,6 +279,7 @@ function reset() {
   riding = false;
 
   sheet.hidden = info.hidden = true;
+  sub?.leave();
   if (net) {
     ui.show(net);
     ui.setVehicles(net.vehicles);
@@ -273,7 +293,7 @@ const drawerObserver = new ResizeObserver(() => {
 drawerObserver.observe(sheet);
 drawerObserver.observe(info);
 function selectClosest() {
-  const here = map.getCenter().toArray();
+  const here = night ? home.center : map.getCenter().toArray();
   const ordered = displayed()
     .map((v) => ({
       v,
@@ -313,6 +333,7 @@ async function change(key, first = false) {
     if (!sets.has(key)) sets.set(key, await load(key));
     if (id !== generation) return;
     net = sets.get(key);
+    if (first && night) takeRide(net, params.get("trip"));
     net.replay = 0;
     updateReports();
     ui.show(net);
@@ -325,6 +346,15 @@ async function change(key, first = false) {
       modal.open === false &&
       net.vehicles.length
     ) {
+      if (night) {
+        const wanted = params.get("trip");
+        const match = wanted && net.vehicles.find((v) => tripKey(v) === wanted);
+        if (match) pick(match);
+        else if (params.get("ride") === "1") selectClosest();
+        else if (wanted)
+          toast("That trip is no longer available. Choose another train.");
+        return;
+      }
       selectClosest();
       if (
         first &&
@@ -392,6 +422,7 @@ async function refresh(force = false) {
     await update(net);
     if (id !== generation) return;
     refreshSheet(displayed());
+    sub?.update();
     status();
     renderSheet();
   } catch (e) {
@@ -477,6 +508,11 @@ $("#status").onclick = () => {
             "GitHub Pages stores periodic snapshots. Updates are requested every ten minutes and can be delayed. When observations are over three minutes old the map switches to schedules.",
           )
         : "") +
+      (night
+        ? text(
+            'Underground uses route geometry and approximate track levels from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> and station records. Heights are illustrative. Drag to orbit a train or scroll to zoom. Watch changes cameras and trains automatically. Inspired by <a href="https://jakerome.me/underground">Jake’s NYC Underground</a>.',
+          )
+        : "") +
       text(
         "<b>GPS</b> uses reported coordinates and projects movement between updates. <b>Estimated</b> uses station predictions and track geometry. <b>Scheduled</b> uses published timetables. Bus schedules use typical travel times for each route pattern.",
       ) +
@@ -517,12 +553,25 @@ $("#status").onclick = () => {
 function pick(v, fly = true) {
   modal.close();
   info.hidden = true;
+  if (night && line && line !== v.line) {
+    line = null;
+    ui.show(net);
+    ui.setVehicles(net.vehicles);
+  }
   selected = v;
   stationIds = null;
   expanded = allStops = false;
   sheet.scrollTop = 0;
   ui.setFocus(v);
   riding = false;
+  if (night) {
+    riding = true;
+    ui.clear();
+    ui.setFocus(v);
+    renderSheet(true);
+    sub.enter(v);
+    return;
+  }
   if (fly) {
     ui.clear();
     ui.follow(v, false);
@@ -569,6 +618,7 @@ function renderSheet(force = false) {
       )
       .join("")}</div>
     ${riders.cards(items)}
+    ${!night && r.mode === base && !net.replay ? `<a class="dive-link" href="?city=${city}&underground=1&trip=${key}">${icon(Layers)} Follow underground ${icon(ChevronRight)}</a>` : ""}
     <div class="actions">
     <button class="solid" id="ride">${icon(riding ? MapIcon : Eye)}${riding ? "Stop following" : "Ride along"}</button>
     <button class="secondary" id="whole">${icon(ChevronsLeftRight)}Whole line</button>
@@ -586,12 +636,17 @@ function renderSheet(force = false) {
   sheet.dataset.last = html;
   sheet.innerHTML = html;
   sheet.scrollTop = scroll;
+  const dive = sheet.querySelector(".dive-link");
+  if (dive) dive.onclick = () => saveRide(net, key);
   sheet.querySelector(".close").onclick = () => {
+    if (sub?.hasTrip()) return sub.toggleDetails();
+    if (night) return sub.network();
     const zoomed = map.getZoom() > 16;
     reset();
     if (zoomed) ease({ zoom: 14.6, pitch: 45 });
   };
   $("#ride").onclick = () => {
+    if (night) return sub.network();
     riding = !riding;
     ui.clear();
     ui.follow(selected, riding);
@@ -661,10 +716,11 @@ function setInfo(content) {
   ui.clear();
   sheet.hidden = true;
   info.hidden = false;
+  sub?.leave();
   info.innerHTML = content;
   info.querySelector(".close").onclick = () => {
     reset();
-    ease(home);
+    ease(night ? undergroundHome(to) : home);
   };
 }
 function showLine(r) {
@@ -768,11 +824,13 @@ function showStop(stop) {
     riders.picker(stop, null, () => stationIds === ids && !net.replay);
   ease({ center: stop.xy, offset: ui.centerOffset(), zoom: 15.4, pitch: 43 });
 }
-function search(near) {
+function search(near, category) {
   if (!net) return toast("The route map is loading.");
   dialog(
-    head(near ? "Stops near you" : networks[mode][0]) +
-      '<input id="query" placeholder="Line, destination or stop" type="search" aria-label="Search lines and stops" autocomplete="off"><div id="result"></div>',
+    head(near ? "Stops near you" : category ? "Stations" : networks[mode][0]) +
+      '<input id="query" placeholder="' +
+      (category ? "Find a station" : "Line, destination or stop") +
+      '" type="search" aria-label="Search lines and stops" autocomplete="off"><div id="result"></div>',
   );
   const routes = Object.values(net.routes).sort((a, b) =>
     a.label.localeCompare(b.label, "en", { numeric: true }),
@@ -790,7 +848,7 @@ function search(near) {
   function results() {
     const q = normalize(searchBox.value);
     const ls =
-      near && !q
+      category || (near && !q)
         ? []
         : routes
             .filter(
@@ -1071,7 +1129,11 @@ $("#alerts").onclick = () => {
 document.addEventListener("keydown", (e) => {
   if (modal.open) return;
   if (e.key === "Escape") {
-    if (riding) $("#ride").click();
+    if (night)
+      sub.hasTrip() && document.body.classList.contains("trip-open")
+        ? sub.toggleDetails()
+        : sub.network();
+    else if (riding) $("#ride").click();
     else reset();
   }
   if (e.key === "/") {
@@ -1079,6 +1141,27 @@ document.addEventListener("keydown", (e) => {
     search();
   }
 });
+if (night)
+  sub = underground({
+    city,
+    ui,
+    getNet: () => net,
+    getSelected: () => selected,
+    pick,
+    reset,
+    search,
+    showLine,
+    dialog,
+    head,
+    tag,
+    badge,
+    icon,
+    esc,
+    toast,
+    home: () => undergroundHome(to),
+    prefs,
+    reportCount: (key) => reports.filter((d) => d.trip === key).length,
+  });
 change(base, true);
 alerts();
 setInterval(() => {

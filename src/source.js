@@ -71,10 +71,45 @@ export async function load(mode) {
       }
   return network(mode, data);
 }
+// A trip deep link can otherwise lose its train between two requests, for
+// example when a feed switches between live observations and a timetable.
+const handoff = "trackside:underground";
+export function saveRide(net, trip) {
+  try {
+    sessionStorage.setItem(
+      handoff,
+      JSON.stringify({ trip, mode: net.mode, at: now(), files: net.files }),
+    );
+  } catch {
+    /* Storage can be disabled or full. Fetch fresh feeds instead. */
+  }
+}
+export function takeRide(net, trip) {
+  if (!trip) return;
+  try {
+    const data = JSON.parse(sessionStorage.getItem(handoff));
+    sessionStorage.removeItem(handoff);
+    if (
+      data &&
+      data.trip === trip &&
+      net.mode === data.mode &&
+      Math.abs(now() - data.at) < 20 &&
+      Array.isArray(data.files) &&
+      data.files.length === feeds[net.mode].length
+    ) {
+      net.handoff = data.files;
+    }
+  } catch {
+    /* No usable handoff. */
+  }
+}
 export async function update(net, replay = false) {
   const mode = net.mode;
   const files =
-    replay && net.files ? net.files : await Promise.all(feeds[mode].map(read));
+    replay && net.files
+      ? net.files
+      : (net.handoff ?? (await Promise.all(feeds[mode].map(read))));
+  delete net.handoff;
   net.files = files;
   const pathTimes =
     files[0]?.results?.flatMap((r) =>

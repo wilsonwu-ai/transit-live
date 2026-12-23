@@ -1,3 +1,4 @@
+import { nightStyle, nightLights } from "./night-map";
 import { tripKey } from "./reports";
 import maplibregl from "maplibre-gl";
 import { viewTime, clip, position, track } from "./engine";
@@ -221,10 +222,10 @@ const baseStyle = {
 };
 export const dark = (c) =>
   ["#F7C817", "#F6BC26", "#FF9900", "#FCCC0A"].includes(c.toUpperCase());
-export function createMap(initial, choose, station, stopRide) {
+export function createMap(initial, choose, station, stopRide, night = false) {
   const map = new maplibregl.Map({
     container: "map",
-    style: baseStyle,
+    style: night ? nightStyle(baseStyle) : baseStyle,
     ...initial,
     minZoom: 7,
     maxZoom: 20,
@@ -311,7 +312,13 @@ export function createMap(initial, choose, station, stopRide) {
         Math.abs(point.x - s.x) < s.width + 8 &&
         Math.abs(point.y - s.y) < s.r + 8,
     );
-    if (hit) return choose(hit.v);
+    if (hit) {
+      if (!night) return choose(hit.v);
+      const d = (s) => Math.hypot(point.x - s.x, point.y - s.y);
+      return choose(
+        spots.reduce((best, s) => (d(s) < d(best) ? s : best), hit).v,
+      );
+    }
     const features = map.queryRenderedFeatures(
       [
         [point.x - 8, point.y - 8],
@@ -385,6 +392,13 @@ export function createMap(initial, choose, station, stopRide) {
   function draw(time) {
     requestAnimationFrame(draw);
     if (document.hidden) return;
+    if (night && document.body.classList.contains("in-tunnel")) {
+      if (spots.length) {
+        ctx.clearRect(0, 0, w, h);
+        spots = [];
+      }
+      return;
+    }
     if (
       time - frame <
       (ride || map.isMoving() ? 15 : map.getZoom() >= 15 ? 32 : 120)
@@ -430,7 +444,13 @@ export function createMap(initial, choose, station, stopRide) {
         Number(b.active) - Number(a.active) ||
         Number(b.marked) - Number(a.marked),
     );
-    if (near && models === undefined) {
+    if (night && z < 14) {
+      ctx.clearRect(0, 0, w, h);
+      spots = [];
+      nightLights(ctx, vis, spots, z);
+      return;
+    }
+    if (near && !night && models === undefined) {
       models = null;
       import("./models").then(({ rollingStock }) => {
         models = rollingStock(map, () => vis);
