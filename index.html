@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f9f9f6" />
+    <title>Trackside · New York & Toronto</title>
+    <meta
+      name="description"
+      content="Follow trains, streetcars and buses in 3D across New York and Toronto. Explore routes, arrivals, service alerts and rider reports."
+    />
+    <link rel="icon" href="./mark.svg" />
+  </head>
+  <body>
+    <main id="map" aria-label="Interactive transit map"></main>
+    <canvas id="pins" aria-hidden="true"></canvas>
+    <header class="bar panel">
+      <a class="brand" href="./" aria-label="Trackside home"
+        ><img width="34" height="34" src="./mark.svg" alt="" /><strong
+          >Trackside</strong
+        ></a
+      >
+      <button id="city" aria-label="Switch city"></button>
+      <button id="status" aria-label="Feed status and map information">
+        <span class="dot"></span><span id="fresh">Connecting</span>
+      </button>
+      <time id="clock"></time>
+      <button
+        id="alerts"
+        aria-label="Service alerts and rider reports"
+      ></button>
+    </header>
+    <nav class="modes panel" id="modes" aria-label="Transit network"></nav>
+    <section id="find" class="panel">
+      <button id="search" aria-label="Find lines and stops"></button>
+      <button id="near">Near me</button>
+    </section>
+    <section class="tools" aria-label="Map controls">
+      <button
+        class="panel"
+        id="north"
+        aria-label="Reset north"
+        title="Reset north"
+      ></button>
+      <button class="panel" id="tilt" title="Toggle perspective">3D</button>
+      <div class="panel zoom">
+        <button id="plus" aria-label="Zoom in"></button
+        ><button id="minus" aria-label="Zoom out"></button>
+      </div>
+      <button
+        class="panel"
+        id="home"
+        aria-label="Return to city centre"
+        title="City centre"
+      ></button>
+    </section>
+    <section
+      id="sheet"
+      class="panel"
+      aria-label="Transit details"
+      hidden
+    ></section>
+    <aside id="info" class="panel" hidden></aside>
+    <div id="toast" role="status" hidden></div>
+    <dialog id="modal" class="panel"></dialog>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

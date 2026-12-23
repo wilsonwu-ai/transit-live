@@ -1,0 +1,20 @@
+{
+  "subway": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs",
+  "ace": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-ace",
+  "g": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-g",
+  "bdfm": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-bdfm",
+  "jz": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-jz",
+  "nqrw": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-nqrw",
+  "l": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-l",
+  "si": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-si",
+  "alerts": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/camsys%2Fall-alerts",
+  "toronto": "https://gtfsrt.ttc.ca/trips/subway?format=binary",
+  "vehicles": "https://gtfsrt.ttc.ca/vehicles/position?format=binary",
+  "talerts": "https://gtfsrt.ttc.ca/alerts/all?format=binary",
+  "trips": "https://gtfsrt.ttc.ca/trips/update?format=binary",
+  "bus": "https://gtfsrt.prod.obanyc.com/vehiclePositions",
+  "busTrips": "https://gtfsrt.prod.obanyc.com/tripUpdates",
+  "path": "https://www.panynj.gov/bin/portauthority/ridepath.json",
+  "lirr": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/lirr%2Fgtfs-lirr",
+  "mnr": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/mnr%2Fgtfs-mnr"
+}

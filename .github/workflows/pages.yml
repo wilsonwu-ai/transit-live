@@ -1,0 +1,57 @@
+name: Publish Trackside
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "4,14,24,34,44,54 * * * *"
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event_name != 'schedule' || vars.VITE_RELAY == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Choose service day
+        id: calendar
+        run: echo "day=$(TZ=America/Toronto date +%F)" >> "$GITHUB_OUTPUT"
+      - name: Reuse the day's compiled GTFS timetables
+        uses: actions/cache@v6
+        id: atlas
+        with:
+          path: public/data
+          key: gtfs-${{ hashFiles('scripts/atlas.py') }}-${{ steps.calendar.outputs.day }}
+          restore-keys: gtfs-${{ hashFiles('scripts/atlas.py') }}-
+      - name: Refresh schedules once a day
+        if: steps.atlas.outputs.cache-hit != 'true'
+        run: python3 scripts/atlas.py || test -s public/data/ttc-times.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+        env:
+          VITE_RELAY: ${{ vars.VITE_RELAY }}
+      - name: Cache transit data independently of agency servers
+        if: vars.VITE_RELAY == ''
+        run: node scripts/snapshot.mjs
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+          retention-days: 1
+      - id: publish
+        uses: actions/deploy-pages@v5
