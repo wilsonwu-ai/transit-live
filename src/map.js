@@ -1,3 +1,4 @@
+import { tripKey } from "./reports";
 import maplibregl from "maplibre-gl";
 import { viewTime, clip, position, track } from "./engine";
 const zoom = (...steps) => ["interpolate", ["linear"], ["zoom"], ...steps];
@@ -238,7 +239,9 @@ export function createMap(initial, choose, station, stopRide) {
   );
   const canvas = document.querySelector("#pins"),
     ctx = canvas.getContext("2d");
+  let drawerHeight = 0;
   let riderPins = [],
+    reportedTrips = new Set(),
     w,
     h,
     vis = [],
@@ -304,7 +307,9 @@ export function createMap(initial, choose, station, stopRide) {
   });
   map.on("click", ({ point }) => {
     const hit = spots.find(
-      (s) => Math.hypot(point.x - s.x, point.y - s.y) < s.r + 7,
+      (s) =>
+        Math.abs(point.x - s.x) < s.width + 8 &&
+        Math.abs(point.y - s.y) < s.r + 8,
     );
     if (hit) return choose(hit.v);
     const features = map.queryRenderedFeatures(
@@ -401,7 +406,8 @@ export function createMap(initial, choose, station, stopRide) {
         padding: {
           left: w > 740 ? Math.min(310, w * 0.25) : 0,
           right: 0,
-          bottom: w <= 740 ? 128 : 0,
+          bottom:
+            w <= 740 ? Math.max(128, Math.min(h - 240, drawerHeight - 153)) : 0,
           top: 0,
         },
       });
@@ -414,9 +420,16 @@ export function createMap(initial, choose, station, stopRide) {
       if (!active && !bounds.contains(pos.xy)) continue;
       const { x, y } = map.project(pos.xy);
       if (x < -90 || x > w + 90 || y < -80 || y > h + 80) continue;
-      seen.push({ x, y, pos, v, active });
+      const marked =
+        reportedTrips.size > 0 &&
+        reportedTrips.has((v.reportKey ??= tripKey(v)));
+      seen.push({ x, y, pos, v, active, marked });
     }
-    vis = seen.sort((a, b) => Number(b.active) - Number(a.active));
+    vis = seen.sort(
+      (a, b) =>
+        Number(b.active) - Number(a.active) ||
+        Number(b.marked) - Number(a.marked),
+    );
     if (near && models === undefined) {
       models = null;
       import("./models").then(({ rollingStock }) => {
@@ -428,7 +441,7 @@ export function createMap(initial, choose, station, stopRide) {
     if (near && vis.length && models) map.triggerRepaint();
     ctx.clearRect(0, 0, w, h);
     spots = [];
-    for (const { x, y, pos, v, active } of vis) {
+    for (const { x, y, pos, v, active, marked } of vis) {
       const label = v.line.label;
       const r = active ? 17 : z > 13.7 ? 13 : z > 11 ? 11 : 9;
       const cx = x,
@@ -492,6 +505,42 @@ export function createMap(initial, choose, station, stopRide) {
         Math.round(r * (label.length > 2 ? 0.87 : 1.1)) +
         'px "DM Sans Variable", sans-serif';
       ctx.fillText(label, 0, 0.8);
+      if (marked) {
+        ctx.beginPath();
+        ctx.arc(width - 1, -r + 1, 8.5, 0, Math.PI * 2);
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = "#ffc551";
+        ctx.fill();
+        ctx.fillStyle = "#172020";
+        ctx.font = '900 13px "DM Sans Variable", sans-serif';
+        ctx.fillText("!", width - 1, -r + 2);
+      }
+      if (active && near && ride && (w > 740 || cy > 177)) {
+        const m = Math.max(0, pos.next.d - pos.d);
+        const metric = ["ttc", "streetcar", "ttcbus"].includes(v.line.mode);
+        const distance = metric
+          ? m < 1000
+            ? Math.round(m / 10) * 10 + " m"
+            : (m / 1000).toFixed(1) + " km"
+          : (m / 1609).toFixed(1) + " mi";
+        const name = pos.next.stop.name;
+        const caption =
+          (name.length > 27 ? name.slice(0, 25) + "…" : name) +
+          " · " +
+          (m < 12 ? "At stop" : distance);
+        ctx.font = '750 12px "DM Sans Variable", sans-serif';
+        const width = Math.min(w - 40, ctx.measureText(caption).width + 24);
+        ctx.beginPath();
+        ctx.roundRect(-width / 2, -r - 43, width, 27, 14);
+        ctx.shadowColor = "#17282b55";
+        ctx.fillStyle = "white";
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.fillStyle = "#162120";
+        ctx.fillText(caption, 0, -r - 29, width - 18);
+      }
       ctx.restore();
     }
   }
@@ -506,6 +555,9 @@ export function createMap(initial, choose, station, stopRide) {
     follow,
     stop,
     centerOffset,
+    resizeDrawer(height) {
+      drawerHeight = height;
+    },
     setVehicles(v, s) {
       vehicles = v;
       selected = s;
@@ -515,7 +567,8 @@ export function createMap(initial, choose, station, stopRide) {
       selected = null;
       map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
     },
-    showReports(reports, open) {
+    showReports(reports, open, trips) {
+      reportedTrips = trips;
       for (const m of riderPins) m.remove();
       riderPins = reports.map(({ s, kind }) => {
         const b = document.createElement("button");
@@ -525,7 +578,7 @@ export function createMap(initial, choose, station, stopRide) {
         b.setAttribute("aria-label", b.title);
         b.onclick = (e) => {
           e.stopPropagation();
-          open();
+          open(s);
         };
         return new maplibregl.Marker({
           element: b,

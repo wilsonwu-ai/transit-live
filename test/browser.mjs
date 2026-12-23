@@ -57,16 +57,23 @@ async function test(city, mobile, modes) {
   );
   await click("#status");
   await click("#replay");
-  await page.waitForFunction(
-    () => !document.querySelector("#fresh").textContent.includes("Replay"),
-  );
+  await page.waitForSelector("#flag");
   await click("#flag");
-  assert(
-    (await page.locator("#submitReport").getAttribute("href")).includes(
-      "/issues/new?",
-    ),
-  );
+  assert.equal(await page.locator(".tile-list .warning").count(), 6);
+  await click('[data-kind="harassment"]');
+  assert.equal(await page.locator(".cars").count(), 3);
+  await click("#change-kind");
+  await click('[data-kind="packed"]');
+  assert.equal(await page.locator('[data-section="front"]').count(), 1);
+  assert.equal(await page.locator('a[href="tel:911"]').count(), 1);
   await click("#modal .close");
+  await click("#expand-arrow");
+  await page.waitForSelector("[data-next]");
+  if (await page.locator("#more-stops").count()) {
+    await click("#more-stops");
+    assert((await page.locator("[data-next]").count()) > 6);
+  }
+  await click("#expand-arrow");
   await click("#near");
   await page.waitForSelector("#result [data-stop]");
   await click("#modal .close");
@@ -74,13 +81,38 @@ async function test(city, mobile, modes) {
   await page.locator("#query").fill(city === "nyc" ? "Times Sq" : "Union");
   await click("#result [data-stop]");
   console.log("stop", await page.locator("#info h2").innerText());
+  await click("#report-stop");
+  await click('[data-kind="theft"]');
+  assert(await page.locator('[data-section="entrance"]').count());
+  await click("#modal .close");
   await click("#info .close");
   await click("#alerts");
-  console.log("alerts", await page.locator("details").count());
+  await page
+    .locator("#rider-feed")
+    .filter({ hasNotText: "Connecting" })
+    .waitFor();
+  assert(
+    !(await page.locator("#rider-feed").innerText()).includes("unavailable"),
+  );
+  console.log(
+    "alerts",
+    await page.locator("details").count(),
+    "reports connected",
+  );
   await click("#modal .close");
   for (const mode of modes) {
     await click('[data-mode="' + mode + '"]');
     await check(mode);
+    await click("#flag");
+    await click('[data-kind="cold"]');
+    const kind =
+      mode === "streetcar"
+        ? "streetcar"
+        : mode.endsWith("bus")
+          ? "bus"
+          : "train";
+    assert((await page.innerText(".report-form h3")).includes(kind));
+    await click("#modal .close");
     if (process.env.SHOTS) {
       await page.waitForTimeout(1500);
       await page.screenshot({

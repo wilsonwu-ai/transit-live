@@ -1,4 +1,7 @@
 import "./style.css";
+import "./reports.css";
+import { riderReports } from "./report-ui";
+import { labels, tripKey, visible } from "./reports";
 import {
   TrainFront,
   Bus,
@@ -16,7 +19,7 @@ import {
   Minus,
   ChevronRight,
   TrainFrontTunnel,
-  ExternalLink,
+  ChevronUp,
   Search,
   RotateCcw,
   Eye,
@@ -89,6 +92,9 @@ let mode = base,
   riding = false,
   alertData,
   reports = [],
+  stationIds,
+  expanded = false,
+  allStops = false,
   generation = 0,
   refreshing = false,
   toastTimer,
@@ -138,15 +144,29 @@ const row = (html, attr = "") =>
 const text = (s) => '<p class="text">' + s + "</p>";
 const tag = (s) => '<span class="tag">' + s + "</span>";
 const cityHref = (c) => "?city=" + c;
-function toast(s) {
+function toast(s, undo) {
   clearTimeout(toastTimer);
   $("#toast").textContent = s;
+  $("#toast").classList.toggle("success", !!undo);
+  if (undo) {
+    const button = document.createElement("button");
+    button.textContent = "Undo";
+    button.onclick = () => {
+      $("#toast").hidden = true;
+      undo();
+    };
+    $("#toast").append(button);
+  }
   $("#toast").hidden = false;
-  toastTimer = setTimeout(() => ($("#toast").hidden = true), 3900);
+  toastTimer = setTimeout(
+    () => ($("#toast").hidden = true),
+    undo ? 9000 : 3900,
+  );
 }
 function dialog(html) {
   modal.innerHTML = html;
-  modal.showModal();
+  if (!modal.open) modal.showModal();
+  else modal.querySelector(".close")?.focus({ preventScroll: true });
   modal.scrollTop = 0;
   modal.querySelector(".close").onclick = () => modal.close();
 }
@@ -235,6 +255,7 @@ function displayed() {
 }
 function reset() {
   ui.clear();
+  stationIds = null;
   selected = line = null;
   riding = false;
 
@@ -244,18 +265,13 @@ function reset() {
     ui.setVehicles(net.vehicles);
   }
 }
-new ResizeObserver(() =>
-  document.body.style.setProperty(
-    "--sheet-h",
-    Math.max(sheet.offsetHeight, info.offsetHeight) + "px",
-  ),
-).observe(sheet);
-new ResizeObserver(() =>
-  document.body.style.setProperty(
-    "--sheet-h",
-    Math.max(sheet.offsetHeight, info.offsetHeight) + "px",
-  ),
-).observe(info);
+const drawerObserver = new ResizeObserver(() => {
+  const height = Math.max(sheet.offsetHeight, info.offsetHeight);
+  document.body.style.setProperty("--sheet-h", height + "px");
+  ui.resizeDrawer(height);
+});
+drawerObserver.observe(sheet);
+drawerObserver.observe(info);
 function selectClosest() {
   const here = map.getCenter().toArray();
   const ordered = displayed()
@@ -274,6 +290,7 @@ async function change(key, first = false) {
   reset();
   mode = key;
   net = null;
+  updateReports();
   ui.setVehicles([]);
   refreshing = false;
   for (const b of $("#modes").children) {
@@ -297,6 +314,7 @@ async function change(key, first = false) {
     if (id !== generation) return;
     net = sets.get(key);
     net.replay = 0;
+    updateReports();
     ui.show(net);
     await refresh(true);
     if (id !== generation || !net) return;
@@ -308,6 +326,12 @@ async function change(key, first = false) {
       net.vehicles.length
     ) {
       selectClosest();
+      if (
+        first &&
+        selected &&
+        new URLSearchParams(location.search).get("reports") === "1"
+      )
+        $("#flag")?.click();
       if (
         first &&
         selected &&
@@ -394,10 +418,6 @@ function status() {
     $("#fresh").textContent = "Replay · " + clock(at()).replace(/ [AP]M/, "");
     $("#status").classList.remove("online");
   }
-  if (reports.some((x) => now() - x.time >= 3600)) {
-    reports = reports.filter((x) => now() - x.time < 3600);
-    ui.showReports(reports, () => $("#alerts").click());
-  }
   $("#alerts").classList.toggle(
     "has",
     !!alertData?.rows.length || reports.length > 0,
@@ -414,6 +434,7 @@ async function toggleReplay() {
     await update(cur, enter);
     if (cur !== net) return;
     ui.setVehicles(net.vehicles);
+    updateReports();
     if (net.vehicles.length) selectClosest();
     if (enter) {
       toast("Replaying one minute from " + clock(net.snapshot));
@@ -468,6 +489,11 @@ $("#status").onclick = () => {
           : 'Data obtained from <a href="https://www.mta.info/developers">MTA</a> and <a href="https://www.panynj.gov/path/en/index.html">PATH</a> and cached separately. PATH positions link independent arrival predictions. Trip continuity is approximate.',
       ) +
       text(
+        'Rider reports are public and unverified. Firebase uses a random account ID for your posts and votes. The map shows reports for 30 minutes after the latest confirmation. <a href="https://github.com/' +
+          repo +
+          '#rider-reports">How reports work</a>.',
+      ) +
+      text(
         'Independent project, unaffiliated with transit agencies. Inspired by <a href="https://x.com/gritty_grossman/status/2135455337356366126">Subwaze</a>. <a href="https://github.com/' +
           repo +
           '">Source on GitHub</a>.',
@@ -492,6 +518,9 @@ function pick(v, fly = true) {
   modal.close();
   info.hidden = true;
   selected = v;
+  stationIds = null;
+  expanded = allStops = false;
+  sheet.scrollTop = 0;
   ui.setFocus(v);
   riding = false;
   if (fly) {
@@ -500,54 +529,51 @@ function pick(v, fly = true) {
   }
   renderSheet(true);
 }
+function remainingStops(next, r) {
+  const extra = next.length - 6;
+  return `<section class="next-stops" style="--route:${r.color}">
+    <span class="tag">Next stops</span>
+    ${next
+      .slice(0, allStops ? next.length : 6)
+      .map(
+        (s, i) =>
+          `<button data-next="${i}">${esc(s.stop.name)}<small>${eta(s.time)}</small></button>`,
+      )
+      .join("")}
+    ${extra > 0 ? `<button id="more-stops" aria-expanded="${allStops}">${allStops ? "Show fewer stops" : extra + " more stop" + (extra === 1 ? "" : "s") + " to " + esc(next.at(-1).stop.name)}${icon(allStops ? ChevronUp : ChevronDown)}</button>` : ""}
+  </section>`;
+}
 function renderSheet(force = false) {
   if (!selected) return;
   const v = selected,
     p = position(v, at()),
-    next = v.times.slice(p.idx, p.idx + 3),
+    next = v.times.slice(p.idx),
     r = v.line;
-  const html =
-    '<div class="headline">' +
-    badge(r) +
-    "<h2>To " +
-    esc(v.dest) +
-    "</h2>" +
-    close +
-    "</div>" +
-    '<div class="status">' +
-    icon(v.source === "Scheduled" ? Clock3 : Radio) +
-    (net.replay ? "Replay · " : "") +
-    esc(v.source) +
-    (v.car ? " · #" + esc(v.car) : "") +
-    " · " +
-    (p.next.time < at() + 12 || Math.abs(p.next.d - p.d) < 12
-      ? "At stop"
-      : "Next stop in " + dist(Math.max(0, p.next.d - p.d))) +
-    "</div>" +
-    '<div class="lineup" style="--route:' +
-    r.color +
-    '">' +
-    next
+  const key = tripKey(v);
+  const items = net.replay
+    ? []
+    : reports.filter((d) => d.mode === mode && d.trip === key);
+  const stopped = p.next.time < at() + 12 || Math.abs(p.next.d - p.d) < 12;
+  const html = `<button id="expand" aria-expanded="${expanded}" aria-label="${expanded ? "Collapse" : "Expand"} upcoming stops"><span></span></button>
+    <div class="headline">${badge(r)}<h2>To ${esc(v.dest)}</h2>
+    ${net.replay ? "" : `<button class="secondary" id="flag" title="Report a condition">${icon(Flag)}Report</button>`}${close}</div>
+    <div class="status">${icon(v.source === "Scheduled" ? Clock3 : Radio)}
+    <span>${net.replay ? "Replay · " : ""}${esc(v.source)}${v.car ? " · #" + esc(v.car) : ""} · ${stopped ? "At stop" : "Moving"}</span>
+    ${items.length ? riders.chip(items[0]) : ""}</div>
+    <div class="lineup" style="--route:${r.color}">
+    ${next
+      .slice(0, 3)
       .map(
-        (s) =>
-          '<div class="step">' +
-          esc(s.stop.name) +
-          "<small>" +
-          eta(s.time) +
-          " · " +
-          clock(s.time).replace(/ [AP]M/, "") +
-          "</small></div>",
+        (s, i) => `<div class="step">${esc(s.stop.name)}
+      <small>${eta(s.time)} · ${!i && !stopped ? dist(Math.max(0, p.next.d - p.d)) : clock(s.time).replace(/ [AP]M/, "")}</small></div>`,
       )
-      .join("") +
-    "</div>" +
-    '<div class="actions"><button class="solid" id="ride">' +
-    icon(riding ? MapIcon : Eye) +
-    (riding ? "Exit ride" : "Ride along") +
-    '</button><button class="secondary" id="whole">' +
-    icon(ChevronsLeftRight) +
-    'Whole line</button><button class="secondary square" id="flag" aria-label="Report a condition" title="Report a condition">' +
-    icon(Flag) +
-    "</button></div>";
+      .join("")}</div>
+    ${riders.cards(items)}
+    <div class="actions">
+    <button class="solid" id="ride">${icon(riding ? MapIcon : Eye)}${riding ? "Stop following" : "Ride along"}</button>
+    <button class="secondary" id="whole">${icon(ChevronsLeftRight)}Whole line</button>
+    <button class="secondary square" id="expand-arrow" aria-expanded="${expanded}" aria-label="${expanded ? "Hide" : "Show"} next stops">${icon(expanded ? ChevronDown : ChevronUp)}</button></div>
+    ${expanded ? remainingStops(next, r) : ""}`;
   if (
     !force &&
     sheet.contains(document.activeElement) &&
@@ -556,8 +582,10 @@ function renderSheet(force = false) {
     return;
   sheet.hidden = false;
   if (!force && sheet.dataset.last === html) return;
+  const scroll = sheet.scrollTop;
   sheet.dataset.last = html;
   sheet.innerHTML = html;
+  sheet.scrollTop = scroll;
   sheet.querySelector(".close").onclick = () => {
     const zoomed = map.getZoom() > 16;
     reset();
@@ -566,13 +594,56 @@ function renderSheet(force = false) {
   $("#ride").onclick = () => {
     riding = !riding;
     ui.clear();
-    ui.follow(v, riding);
+    ui.follow(selected, riding);
     renderSheet(true);
   };
   $("#whole").onclick = () => showLine(r);
-  $("#flag").onclick = () => report(position(selected, at()).next.stop);
+  if ($("#flag"))
+    $("#flag").onclick = () => {
+      const current = selected;
+      riders.picker(
+        position(current, at()).next.stop,
+        current,
+        () => selected && tripKey(selected) === key && !net.replay,
+      );
+    };
+  if ($(".condition-chip"))
+    $(".condition-chip").onclick = () =>
+      sheet.querySelector(".observation").scrollIntoView({ block: "nearest" });
+  $("#expand").onclick = $("#expand-arrow").onclick = () => expand(!expanded);
+  if ($("#more-stops"))
+    $("#more-stops").onclick = () => {
+      allStops = !allStops;
+      renderSheet(true);
+      if (!allStops) $("#more-stops").scrollIntoView({ block: "nearest" });
+    };
+  for (const b of sheet.querySelectorAll("[data-next]"))
+    b.onclick = () => showStop(next[b.dataset.next].stop);
 }
+function expand(value) {
+  expanded = value;
+  if (!value) allStops = false;
+  sheet.scrollTop = 0;
+  renderSheet(true);
+}
+let swipe;
+sheet.addEventListener("pointerdown", (e) => {
+  if (!e.target.closest("#expand")) return;
+  swipe = e.clientY;
+  sheet.setPointerCapture(e.pointerId);
+});
+sheet.addEventListener("pointerup", (e) => {
+  if (swipe == null) return;
+  const delta = e.clientY - swipe;
+  swipe = null;
+  if (Math.abs(delta) > 16) expand(delta < 0);
+  else expand(!expanded);
+});
+sheet.addEventListener("pointercancel", () => {
+  swipe = null;
+});
 function setInfo(content) {
+  stationIds = null;
   selected = null;
   riding = false;
   ui.clear();
@@ -649,6 +720,9 @@ function showStop(stop) {
         .map((r, i) => '<button data-r="' + i + '">' + badge(r) + "</button>")
         .join("") +
       "</div>" +
+      '<div id="station-reports"></div><div class="actions"><button class="secondary" id="report-stop">' +
+      icon(Flag) +
+      "Report at this stop</button></div>" +
       tag("Upcoming arrivals") +
       '<div class="scroll">' +
       (arrivals
@@ -667,9 +741,7 @@ function showStop(stop) {
           ),
         )
         .join("") || text("No predictions available for this stop.")) +
-      '</div><div class="actions"><button class="secondary" id="report-stop">' +
-      icon(Flag) +
-      "Report at this stop</button></div>",
+      "</div>",
   );
   info
     .querySelectorAll("[data-v]")
@@ -677,7 +749,11 @@ function showStop(stop) {
   info
     .querySelectorAll("[data-r]")
     .forEach((b) => (b.onclick = () => showLine(routes[b.dataset.r])));
-  $("#report-stop").onclick = () => report(stop);
+  stationIds = ids;
+  showStationReports();
+  $("#report-stop").hidden = !!net.replay;
+  $("#report-stop").onclick = () =>
+    riders.picker(stop, null, () => stationIds === ids && !net.replay);
   ease({ center: stop.xy, offset: ui.centerOffset(), zoom: 15.4, pitch: 43 });
 }
 function search(near) {
@@ -803,121 +879,147 @@ $("#near").onclick = () => {
     { timeout: 9000, maximumAge: 60000 },
   );
 };
-const types = [
-  "Safety concern",
-  "Crowding",
-  "Service delay",
-  "Blocked access",
-  "Cleaning needed",
-  "Other disruption",
-];
-function report(s) {
-  const where = esc(s.name);
-  dialog(
-    head("Report a condition") +
-      text("At <strong>" + where + "</strong> · " + esc(networks[mode][0])) +
-      text(
-        "For immediate danger, call local emergency services. Rider reports are public and do not notify transit staff.",
-      ) +
-      tag("What did you notice?") +
-      '<select aria-label="Condition" id="condition">' +
-      types
-        .map((t, i) => '<option value="' + i + '">' + t + "</option>")
-        .join("") +
-      "</select>" +
-      text(
-        "GitHub keeps the issue and your profile public. The map displays the stop and category for one hour. Leave out personal details.",
-      ) +
-      '<div class="actions"><a class="solid" target="_blank" rel="noopener" id="submitReport">Continue to GitHub ' +
-      icon(ExternalLink) +
-      "</a></div>",
-  );
-  function link() {
-    const condition = $("#condition").value,
-      title =
-        "[Ride " +
-        mode +
-        "/" +
-        s.id +
-        "/" +
-        condition +
-        "] " +
-        types[condition] +
-        " at " +
-        s.name;
-    $("#submitReport").href =
-      "https://github.com/" +
-      repo +
-      "/issues/new?" +
-      new URLSearchParams({
-        title,
-        body:
-          "Rider observation in " +
-          (to ? "Toronto" : "New York") +
-          ". No emergency response is requested through this form.",
-      });
+const riders = riderReports({
+  city,
+  icon,
+  esc,
+  badge,
+  head,
+  dialog,
+  tag,
+  text,
+  toast,
+  changed: updateReports,
+});
+
+function showStationReports() {
+  if (!stationIds || !$("#station-reports")) return;
+  const items = net?.replay
+    ? []
+    : reports.filter(
+        (d) => d.mode === mode && !d.trip && stationIds.has(d.stop),
+      );
+  $("#station-reports").innerHTML = riders.cards(items);
+}
+let markerState = "";
+function updateReports() {
+  reports = riders.active().filter((d) => {
+    const network = sets.get(d.mode);
+    return (
+      Object.hasOwn(networks, d.mode) &&
+      (!network ||
+        (Object.hasOwn(network.stops, d.stop) &&
+          (!d.trip || Object.hasOwn(network.routes, d.route))))
+    );
+  });
+  const local =
+    net && !net.replay
+      ? reports.filter(
+          (d) => d.mode === mode && Object.hasOwn(net.stops, d.stop),
+        )
+      : [];
+  const state = mode + ":" + local.map((d) => d.id).join(",");
+  if (markerState !== state) {
+    markerState = state;
+    const stops = new Map(),
+      trips = new Set();
+    for (const d of local) {
+      if (d.trip) trips.add(d.trip);
+      else stops.set(d.stop, { s: net.stops[d.stop], kind: labels[d.kind] });
+    }
+    ui.showReports([...stops.values()], showStop, trips);
   }
-  $("#condition").onchange = link;
-  link();
+  showStationReports();
+  renderSheet(true);
+  refreshBell();
+  status();
+}
+function reportLocation(d) {
+  const network = sets.get(d.mode);
+  const stop =
+    network && Object.hasOwn(network.stops, d.stop) && network.stops[d.stop];
+  const route =
+    network &&
+    Object.hasOwn(network.routes, d.route) &&
+    network.routes[d.route];
+  const vehicle =
+    network &&
+    !network.replay &&
+    d.trip &&
+    network.vehicles.find((v) => tripKey(v) === d.trip);
+  let title = esc(networks[d.mode][0]);
+  if (stop) {
+    title = d.trip
+      ? (route ? badge(route, true) : title) +
+        " " +
+        (vehicle
+          ? "To " + esc(vehicle.dest)
+          : "Reported near " + esc(stop.name)) +
+        (d.source === "Scheduled" ? " · Scheduled" : "")
+      : icon(MapPin) + esc(stop.name) + " · " + title;
+  }
+  return stop
+    ? `<button class="where-link" data-location="${esc(d.id)}">${title}${icon(ChevronRight)}</button>`
+    : `<small>${title}</small>`;
+}
+const loadingNetworks = new Set();
+function refreshBell() {
+  const feed = $("#rider-feed");
+  if (!modal.open || !feed) return;
+  feed.innerHTML =
+    (riders.status() ? text(riders.status()) : "") +
+    (reports.length
+      ? riders.cards(reports, reportLocation)
+      : riders.status()
+        ? ""
+        : text("No active rider reports in " + title + "."));
+  for (const d of reports) {
+    if (sets.has(d.mode) || loadingNetworks.has(d.mode)) continue;
+    loadingNetworks.add(d.mode);
+    load(d.mode)
+      .then((data) => {
+        if (!sets.has(d.mode)) sets.set(d.mode, data);
+        updateReports();
+      })
+      .catch(() => {})
+      .finally(() => loadingNetworks.delete(d.mode));
+  }
+  feed.querySelectorAll("[data-location]").forEach(
+    (b) =>
+      (b.onclick = async () => {
+        const d = reports.find((i) => i.id === b.dataset.location);
+        if (!d) return;
+        modal.close();
+        if (d.mode !== mode || net?.replay) await change(d.mode);
+        if (!net || mode !== d.mode) return;
+        if (!d.trip) return showStop(net.stops[d.stop]);
+        const target = net.vehicles.find((v) => tripKey(v) === d.trip);
+        if (target) {
+          reset();
+          pick(target);
+        } else {
+          showStop(net.stops[d.stop]);
+          toast(
+            "Trip no longer matched. Showing the stop closest to the original report.",
+          );
+        }
+      }),
+  );
 }
 async function alerts() {
   if (document.hidden) return;
   alertData = await getAlerts(to);
-  try {
-    const r = await fetch(
-      "https://api.github.com/repos/" +
-        repo +
-        "/issues?state=open&per_page=50&since=" +
-        encodeURIComponent(new Date(Date.now() - 3600000).toISOString()),
-    );
-    if (r.ok) {
-      const found = [];
-      for (const i of await r.json()) {
-        const m = i.title.match(/^\[Ride (\w+)\/([\w-]+)\/(\d)\]/);
-        if (
-          !m ||
-          !Object.hasOwn(networks, m[1]) ||
-          !types[m[3]] ||
-          now() - Date.parse(i.created_at) / 1000 > 3600 ||
-          i.pull_request
-        )
-          continue;
-        if (!sets.has(m[1])) sets.set(m[1], await load(m[1]));
-        const s = sets.get(m[1]).stops[m[2]];
-        if (s)
-          found.push({
-            s,
-            kind: types[m[3]],
-            time: Date.parse(i.created_at) / 1000,
-          });
-      }
-      reports = found;
-      ui.showReports(reports, () => $("#alerts").click());
-    }
-  } catch {}
   status();
 }
 $("#alerts").onclick = () => {
-  const active = reports.filter((i) => now() - i.time < 3600);
   const rows = alertData?.rows || [];
   dialog(
     head("Service alerts") +
-      tag("Riders · last hour") +
-      (active.length
-        ? active
-            .map(
-              ({ s, kind, time }) =>
-                '<div class="row"><span><b>' +
-                kind +
-                "</b><small>" +
-                esc(s.name) +
-                " · " +
-                elapsed(time) +
-                " ago · Unverified</small></span></div>",
-            )
-            .join("")
-        : text("No recent reports to show.")) +
-      text("Select a vehicle or stop to report a condition.") +
+      tag("Rider reports · " + title) +
+      '<div data-feedback role="status"></div><div id="rider-feed"></div>' +
+      text(
+        "Select a vehicle or stop to share a condition. Reports are unverified and do not alert transit staff.",
+      ) +
       tag(
         agency +
           (alertData ? " · updated " + elapsed(alertData.time) + " ago" : ""),
@@ -952,6 +1054,7 @@ $("#alerts").onclick = () => {
           " alerts ↗</a>",
       ),
   );
+  refreshBell();
 };
 document.addEventListener("keydown", (e) => {
   if (modal.open) return;
@@ -967,6 +1070,10 @@ document.addEventListener("keydown", (e) => {
 change(base, true);
 alerts();
 setInterval(() => {
+  if (!document.hidden && reports.length) updateReports();
+}, 15000);
+setInterval(() => {
+  if (reports.some((d) => !visible(d))) updateReports();
   status();
   if (!document.hidden) renderSheet();
 }, 2000);

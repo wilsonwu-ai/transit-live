@@ -49,6 +49,7 @@ jobs:
       - run: npm run build
         env:
           VITE_RELAY: ${{ vars.VITE_RELAY }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
       - name: Cache transit data independently of agency servers
         if: vars.VITE_RELAY == ''
         run: node scripts/snapshot.mjs

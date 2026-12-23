@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+    function network(city, mode) {
+      return (city == 'nyc' && mode in ['subway','bus','lirr','mnr','path'])
+        || (city == 'toronto' && mode in ['ttc','streetcar','ttcbus']);
+    }
+    function validLocation(d) {
+      return d.stop.matches('[a-zA-Z0-9_-]{1,24}')
+        && ((d.trip == '' && d.route == '' && d.source == 'stop'
+              && d.section in ['platform','entrance','concourse','stairs','elevator','shelter',''])
+          || (d.trip.matches('[0-9a-f]{16}') && d.route.matches('[a-zA-Z0-9_+-]{1,24}')
+              && d.source in ['Scheduled','GPS','Estimated']
+              && d.section in ['front','middle','back','']));
+    }
+    function recent(t) {
+      return t is timestamp && t > request.time - duration.value(90,'s')
+        && t < request.time + duration.value(90,'s');
+    }
+    match /lastPost/{uid} {
+      allow create, update: if signedIn() && uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['at','id'])
+        && request.resource.data.at == request.time
+        && request.resource.data.id.matches('[a-zA-Z0-9]{20}')
+        && (resource == null || resource.data.at <= request.time - duration.value(12,'s'));
+    }
+    match /cities/{city}/reports/{id} {
+      function allowedPost() {
+        let lock = getAfter(/databases/$(database)/documents/lastPost/$(request.auth.uid)).data;
+        return lock.at == request.time && lock.id == id;
+      }
+      function validPost(d) {
+        return d.keys().hasOnly(['author','created','issued','confirmed','kind','section','mode',
+                                'stop','route','source','trip','votes','yes','gone'])
+          && d.author == request.auth.uid && d.created == request.time && d.confirmed == request.time
+          && recent(d.issued) && network(city, d.mode) && validLocation(d)
+          && d.kind in ['threat','exposure','fight','harassment','theft','medical','cold','smell',
+                        'packed','hot','mess','blocked','delay','lift','lighting']
+          && d.votes == {} && d.yes == 0 && d.gone == 0 && allowedPost();
+      }
+      function validVote(old, d) {
+        let uid = request.auth.uid;
+        let vote = d.votes[uid];
+        return old.author != uid && !(uid in old.votes)
+          && old.confirmed > request.time - duration.value(30,'m')
+          && (old.gone < 2 || old.gone <= old.yes)
+          && d.diff(old).affectedKeys().hasOnly(['confirmed','votes','yes','gone'])
+          && d.votes.diff(old.votes).affectedKeys().hasOnly([uid])
+          && ((vote == 'yes' && d.yes == old.yes + 1 && d.gone == old.gone && d.confirmed == request.time)
+            || (vote == 'gone' && d.gone == old.gone + 1 && d.yes == old.yes && d.confirmed == old.confirmed));
+      }
+      allow get: if resource.data.confirmed > request.time - duration.value(45,'m');
+      allow list: if request.query.limit <= 150
+        && resource.data.confirmed > request.time - duration.value(45,'m');
+      allow create: if signedIn() && validPost(request.resource.data);
+      allow update: if signedIn() && validVote(resource.data, request.resource.data);
+      allow delete: if signedIn() && resource.data.author == request.auth.uid;
+    }
+  }
+}
