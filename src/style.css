@@ -766,3 +766,42 @@ summary {
     transition: none !important;
   }
 }
+
+.report-marker {
+  background: #bd431f;
+  color: white;
+  border: 2px solid #fff;
+  height: 28px;
+  min-height: 28px;
+  width: 28px;
+  border-radius: 50%;
+  font-weight: 900;
+  box-shadow: 0 2px 5px #0004;
+}
+.report-marker:hover {
+  background: #9e3416;
+}
+@media (min-width: 386px) and (max-width: 430px) {
+  .brand strong {
+    display: block;
+    font-size: 17px;
+  }
+  .bar {
+    gap: 4px;
+  }
+  #city {
+    padding: 0 6px;
+  }
+  #status {
+    font-size: 11px;
+  }
+}
+@media (max-width: 740px) {
+  #sheet h2 {
+    overflow-wrap: anywhere;
+  }
+  body:has(#sheet:not([hidden]), #info:not([hidden])) #toast {
+    bottom: calc(var(--bottom) + var(--sheet-h, 210px) + 64px);
+    pointer-events: none;
+  }
+}

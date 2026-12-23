@@ -6,13 +6,10 @@ import {
   Bell,
   Navigation,
   ChevronDown,
-  LocateFixed,
   ChevronsLeftRight,
   Flag,
   X,
   Radio,
-  Route,
-  Info,
   Clock3,
   MapPin,
   Plus,
@@ -21,16 +18,15 @@ import {
   TrainFrontTunnel,
   ExternalLink,
   Search,
-  CircleAlert,
   RotateCcw,
   Eye,
   House,
   Map as MapIcon,
   Check,
 } from "lucide";
-import { position, distance, now } from "./engine";
+import { position, distance, now, viewTime } from "./engine";
 import { createMap, dark } from "./map";
-import { load, update, getAlerts, feeds } from "./source";
+import { load, update, getAlerts } from "./source";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) =>
@@ -83,8 +79,7 @@ const networks = to
 const home = to
   ? { center: [-79.3869, 43.6608], zoom: 14.2, bearing: -14, pitch: 46 }
   : { center: [-73.9896, 40.7512], zoom: 14.1, bearing: 27, pitch: 46 };
-const focus = to ? [-79.3842, 43.6524] : [-73.9855, 40.7571];
-const mobile = () => innerWidth <= 740;
+
 const prefs = matchMedia("(prefers-reduced-motion: reduce)");
 const base = Object.keys(networks)[0];
 let mode = base,
@@ -97,7 +92,7 @@ let mode = base,
   generation = 0,
   refreshing = false,
   toastTimer,
-  infoType;
+  replayTimer;
 const sets = new Map();
 const sheet = $("#sheet"),
   info = $("#info"),
@@ -112,14 +107,17 @@ const elapsed = (t) => {
   const sec = Math.max(0, Math.floor(now() - t));
   return sec < 60 ? sec + "s" : Math.floor(sec / 60) + "m";
 };
+const at = () => viewTime(net);
 const eta = (t) =>
-  t - now() < 30 ? "Due" : Math.ceil((t - now()) / 60) + " min";
+  t - at() < 30 ? "Due" : Math.ceil((t - at()) / 60) + " min";
 const dist = (m) =>
   to
     ? m < 1000
       ? Math.round(m / 10) * 10 + " m"
       : (m / 1000).toFixed(1) + " km"
-    : (m / 1609).toFixed(1) + " mi";
+    : m < 80
+      ? Math.round((m * 3.28084) / 10) * 10 + " ft"
+      : (m / 1609).toFixed(1) + " mi";
 const badge = (r, small = false) =>
   '<span class="badge ' +
   (r.label.length > 2 ? "wide " : "") +
@@ -239,7 +237,7 @@ function reset() {
   ui.clear();
   selected = line = null;
   riding = false;
-  infoType = null;
+
   sheet.hidden = info.hidden = true;
   if (net) {
     ui.show(net);
@@ -264,13 +262,14 @@ function selectClosest() {
     .map((v) => ({
       v,
       d:
-        distance(position(v, now()).xy, here) +
-        (v.times.at(-1).time - now() < 80 ? 1500 : 0),
+        distance(position(v, at()).xy, here) +
+        (v.times.at(-1).time - at() < 80 ? 1500 : 0),
     }))
     .sort((a, b) => a.d - b.d);
   if (ordered.length) pick(ordered[0].v, false);
 }
 async function change(key, first = false) {
+  clearTimeout(replayTimer);
   const id = ++generation;
   reset();
   mode = key;
@@ -297,6 +296,7 @@ async function change(key, first = false) {
     if (!sets.has(key)) sets.set(key, await load(key));
     if (id !== generation) return;
     net = sets.get(key);
+    net.replay = 0;
     ui.show(net);
     await refresh(true);
     if (id !== generation || !net) return;
@@ -306,9 +306,19 @@ async function change(key, first = false) {
       info.hidden &&
       modal.open === false &&
       net.vehicles.length
-    )
+    ) {
       selectClosest();
-    else if (!net.vehicles.length)
+      if (
+        first &&
+        selected &&
+        !prefs.matches &&
+        new URLSearchParams(location.search).get("ride") === "1"
+      ) {
+        ui.ready.then(() => {
+          if (id === generation && selected && !riding) $("#ride")?.click();
+        });
+      }
+    } else if (!net.vehicles.length)
       toast("No active vehicles. Explore the route map and stops.");
   } catch (e) {
     console.warn(e);
@@ -326,17 +336,17 @@ function refreshSheet(vs) {
       !fresh &&
       selected.source !== vs.find((v) => v.line === selected.line)?.source
     ) {
-      const center = position(selected, now()).xy;
+      const center = position(selected, at()).xy;
       const candidates = vs
         .filter((v) => v.line === selected.line && v.p.d === selected.p.d)
         .sort(
           (a, b) =>
-            distance(center, position(a, now()).xy) -
-            distance(center, position(b, now()).xy),
+            distance(center, position(a, at()).xy) -
+            distance(center, position(b, at()).xy),
         );
       if (
         candidates[0] &&
-        distance(center, position(candidates[0], now()).xy) < 350
+        distance(center, position(candidates[0], at()).xy) < 350
       )
         fresh = candidates[0];
     }
@@ -351,7 +361,7 @@ function refreshSheet(vs) {
   ui.setVehicles(vs, selected);
 }
 async function refresh(force = false) {
-  if (!net || refreshing || (document.hidden && !force)) return;
+  if (!net || refreshing || net.replay || (document.hidden && !force)) return;
   const id = generation;
   refreshing = true;
   try {
@@ -379,15 +389,54 @@ function status() {
         : net?.vehicles.length
           ? "Schedule"
           : "No feed";
-  $("#clock").textContent = clock(now());
+  $("#clock").textContent = clock(at());
+  if (net?.replay) {
+    $("#fresh").textContent = "Replay · " + clock(at()).replace(/ [AP]M/, "");
+    $("#status").classList.remove("online");
+  }
+  if (reports.some((x) => now() - x.time >= 3600)) {
+    reports = reports.filter((x) => now() - x.time < 3600);
+    ui.showReports(reports, () => $("#alerts").click());
+  }
   $("#alerts").classList.toggle(
     "has",
     !!alertData?.rows.length || reports.length > 0,
   );
 }
+async function toggleReplay() {
+  if (!net || refreshing) return;
+  const cur = net;
+  clearTimeout(replayTimer);
+  const enter = !net.replay;
+  reset();
+  refreshing = true;
+  try {
+    await update(cur, enter);
+    if (cur !== net) return;
+    ui.setVehicles(net.vehicles);
+    if (net.vehicles.length) selectClosest();
+    if (enter) {
+      toast("Replaying one minute from " + clock(net.snapshot));
+      replayTimer = setTimeout(toggleReplay, 60000);
+    } else toast("Back to current service");
+  } catch {
+    toast("Could not load this snapshot.");
+  } finally {
+    if (cur === net) refreshing = false;
+    status();
+  }
+}
 $("#status").onclick = () => {
   dialog(
     head("About Trackside") +
+      (net?.snapshot && now() - net.snapshot < 86400
+        ? '<div class="actions"><button class="solid" id="replay">' +
+          icon(RotateCcw) +
+          (net.replay
+            ? "Return to now"
+            : "Replay snapshot from " + clock(net.snapshot)) +
+          "</button></div>"
+        : "") +
       text(
         "<strong>" +
           title +
@@ -427,6 +476,12 @@ $("#status").onclick = () => {
       icon(RotateCcw) +
       "Refresh data</button></div>",
   );
+  if ($("#replay"))
+    $("#replay").onclick = () => {
+      modal.close();
+      toggleReplay();
+    };
+  if (net?.replay) $("#retry").hidden = true;
   $("#retry").onclick = () => {
     modal.close();
     refresh(true);
@@ -448,7 +503,7 @@ function pick(v, fly = true) {
 function renderSheet(force = false) {
   if (!selected) return;
   const v = selected,
-    p = position(v, now()),
+    p = position(v, at()),
     next = v.times.slice(p.idx, p.idx + 3),
     r = v.line;
   const html =
@@ -461,10 +516,11 @@ function renderSheet(force = false) {
     "</div>" +
     '<div class="status">' +
     icon(v.source === "Scheduled" ? Clock3 : Radio) +
+    (net.replay ? "Replay · " : "") +
     esc(v.source) +
-    (v.car ? " · " + esc(v.car) : "") +
+    (v.car ? " · #" + esc(v.car) : "") +
     " · " +
-    (p.next.time < now() + 12
+    (p.next.time < at() + 12 || Math.abs(p.next.d - p.d) < 12
       ? "At stop"
       : "Next stop in " + dist(Math.max(0, p.next.d - p.d))) +
     "</div>" +
@@ -499,7 +555,7 @@ function renderSheet(force = false) {
   )
     return;
   sheet.hidden = false;
-  if (sheet.dataset.last === html) return;
+  if (!force && sheet.dataset.last === html) return;
   sheet.dataset.last = html;
   sheet.innerHTML = html;
   sheet.querySelector(".close").onclick = () => {
@@ -514,7 +570,7 @@ function renderSheet(force = false) {
     renderSheet(true);
   };
   $("#whole").onclick = () => showLine(r);
-  $("#flag").onclick = () => report(p.next.stop);
+  $("#flag").onclick = () => report(position(selected, at()).next.stop);
 }
 function setInfo(content) {
   selected = null;
@@ -537,8 +593,8 @@ function showLine(r) {
   const center = map.getCenter().toArray();
   const choices = vs.sort(
     (a, b) =>
-      distance(position(a, now()).xy, center) -
-      distance(position(b, now()).xy, center),
+      distance(position(a, at()).xy, center) -
+      distance(position(b, at()).xy, center),
   );
   setInfo(
     head(badge(r) + " " + esc(r.name)) +
@@ -550,11 +606,11 @@ function showLine(r) {
             "<span>To " +
               esc(v.dest) +
               "<small>" +
-              esc(position(v, now()).next.stop.name) +
+              esc(position(v, at()).next.stop.name) +
               " · " +
               v.source +
               "</small></span><small>" +
-              eta(position(v, now()).next.time) +
+              eta(position(v, at()).next.time) +
               "</small>",
             'data-v="' + i + '"',
           ),
@@ -579,7 +635,7 @@ function showStop(stop) {
   );
   const arrivals = [];
   for (const v of net.vehicles) {
-    const t = v.times.find((t) => ids.has(t.id) && t.time > now() - 15);
+    const t = v.times.find((t) => ids.has(t.id) && t.time > at() - 15);
     if (t) arrivals.push({ v, t });
   }
   arrivals.sort((a, b) => a.t.time - b.t.time);
@@ -770,7 +826,7 @@ function report(s) {
         .join("") +
       "</select>" +
       text(
-        "Continue to GitHub to submit with your public profile. The map displays the category and stop for 60 minutes. Leave out personal details.",
+        "GitHub keeps the issue and your profile public. The map displays the stop and category for one hour. Leave out personal details.",
       ) +
       '<div class="actions"><a class="solid" target="_blank" rel="noopener" id="submitReport">Continue to GitHub ' +
       icon(ExternalLink) +
@@ -836,6 +892,7 @@ async function alerts() {
           });
       }
       reports = found;
+      ui.showReports(reports, () => $("#alerts").click());
     }
   } catch {}
   status();

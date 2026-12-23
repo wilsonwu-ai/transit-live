@@ -43,6 +43,7 @@ async function collect() {
         break;
       } catch (e) {
         console.warn(name, e.message);
+        if (i === 0) await new Promise((done) => setTimeout(done, 1500));
       }
     }
     await writeFile(dest + "/" + name, buf || "");

@@ -1,5 +1,5 @@
 import maplibregl from "maplibre-gl";
-import { now, clip, position, track, along, bearing } from "./engine";
+import { viewTime, clip, position, track } from "./engine";
 const zoom = (...steps) => ["interpolate", ["linear"], ["zoom"], ...steps];
 const collection = (features) => ({ type: "FeatureCollection", features });
 const vector = (id, type, source, paint, layout = {}, extra = {}) => ({
@@ -238,7 +238,8 @@ export function createMap(initial, choose, station, stopRide) {
   );
   const canvas = document.querySelector("#pins"),
     ctx = canvas.getContext("2d");
-  let w,
+  let riderPins = [],
+    w,
     h,
     vis = [],
     spots = [],
@@ -261,7 +262,7 @@ export function createMap(initial, choose, station, stopRide) {
   window.addEventListener("resize", resize);
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const dur = (ms) => (reduced ? 0 : ms);
-  const ready = new Promise((resolve) => map.on("load", resolve));
+  const ready = new Promise((resolve) => map.once("load", resolve));
   document.querySelector("#tilt").textContent = "2D";
   map.on("error", (e) => console.warn(e.error?.message));
   function centerOffset() {
@@ -272,11 +273,11 @@ export function createMap(initial, choose, station, stopRide) {
   function follow(v, close) {
     selected = v;
     ride = close;
-    const p = position(v, now());
+    const p = position(v, viewTime(v.p.net));
     angle = p.angle - 33;
     map.easeTo({
       center: p.xy,
-      zoom: close ? 18.2 : 15.2,
+      zoom: close ? (w <= 740 ? 18.55 : 18.8) : 15.2,
       bearing: close ? angle : map.getBearing(),
       pitch: close ? 66 : 52,
       offset: centerOffset(),
@@ -346,9 +347,9 @@ export function createMap(initial, choose, station, stopRide) {
         patterns.push(p);
       }
       for (const p of patterns) {
-        if (paths.has(p.g)) continue;
+        if (paths.has(p.g) && net.shapes[p.g]?.length) continue;
         paths.add(p.g);
-        const coords = net.shapes[p.g];
+        const coords = track(p).xy;
         if (!coords || coords.length < 2) continue;
         ways.push({
           type: "Feature",
@@ -386,13 +387,13 @@ export function createMap(initial, choose, station, stopRide) {
       return;
     const dt = clip((time - frame) / 1000, 0, 0.2);
     frame = time;
-    const at = now(),
+    const at = viewTime(vehicles[0]?.p.net),
       z = map.getZoom(),
       near = z >= 15,
       focus = selected?.key;
     if (selected && ride && !map.isEasing()) {
       const a = position(selected, at);
-      const diff = ((a.angle - 33 - angle + 540) % 360) - 180;
+      const diff = ((((a.angle - 33 - angle + 180) % 360) + 360) % 360) - 180;
       angle += clip(diff, -20 * dt, 20 * dt);
       map.jumpTo({
         center: a.xy,
@@ -514,6 +515,27 @@ export function createMap(initial, choose, station, stopRide) {
       selected = null;
       map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
     },
+    showReports(reports, open) {
+      for (const m of riderPins) m.remove();
+      riderPins = reports.map(({ s, kind }) => {
+        const b = document.createElement("button");
+        b.className = "report-marker";
+        b.textContent = "!";
+        b.title = kind + " at " + s.name + " (unverified)";
+        b.setAttribute("aria-label", b.title);
+        b.onclick = (e) => {
+          e.stopPropagation();
+          open();
+        };
+        return new maplibregl.Marker({
+          element: b,
+          anchor: "bottom",
+          offset: [0, -15],
+        })
+          .setLngLat(s.xy)
+          .addTo(map);
+      });
+    },
     setFocus(s) {
       selected = s;
     },
@@ -523,9 +545,9 @@ export function createMap(initial, choose, station, stopRide) {
         for (const id of p.s) b.extend(p.net.stops[id].xy);
       map.fitBounds(b, {
         padding: {
-          top: w <= 740 ? 125 : 158,
+          top: w <= 740 ? 150 : 170,
           left: w <= 740 ? 38 : Math.min(450, w * 0.4),
-          bottom: w <= 740 ? Math.min(375, h * 0.475) : 65,
+          bottom: w <= 740 ? Math.min(395, h * 0.49) : 65,
           right: w <= 740 ? 55 : 85,
         },
         pitch: 0,

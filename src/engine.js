@@ -1,4 +1,5 @@
 export const now = () => Date.now() / 1000;
+export const viewTime = (net) => now() - (net?.replay || 0);
 export const clip = (x, min, max) => Math.max(min, Math.min(max, x));
 const lonScale = (y) => 111320 * Math.cos((y * Math.PI) / 180);
 export function distance(a, b) {
@@ -148,8 +149,8 @@ export function position(v, t) {
   if (idx === -1) idx = times.length - 1;
   let next = times[idx],
     before = times[idx - 1];
-  if (gps) {
-    const elapsed = clip(t - gps.at, 0, 35);
+  if (gps && (!before || before.time <= gps.at)) {
+    const elapsed = clip(t - gps.at, 0, 180);
     d = gps.d;
     if (next && next.d > d && next.time > gps.at)
       d += (next.d - d) * clip(elapsed / (next.time - gps.at), 0, 1);
@@ -230,16 +231,11 @@ export function live(net, feeds, at = now()) {
         );
         times = attach(
           p,
-          p.s
-            .slice(start)
-            .map((x, i) => ({
-              id: x,
-              time:
-                gps.at +
-                (t.offsets[start] - d) / 6 +
-                p.t[start + i] -
-                p.t[start],
-            })),
+          p.s.slice(start).map((x, i) => ({
+            id: x,
+            time:
+              gps.at + (t.offsets[start] - d) / 6 + p.t[start + i] - p.t[start],
+          })),
         );
       }
     }

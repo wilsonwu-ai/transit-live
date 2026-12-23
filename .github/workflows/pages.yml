@@ -4,7 +4,9 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    - cron: "4,14,24,34,44,54 * * * *"
+    - cron: "4,14,34,44,54 * * * *"
+    - cron: "24 0-7,9-23 * * *"
+    - cron: "24 8 * * *"
 permissions:
   contents: read
   pages: write
@@ -14,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event_name != 'schedule' || vars.VITE_RELAY == ''
+    if: github.event_name != 'schedule' || vars.VITE_RELAY == '' || github.event.schedule == '24 8 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment:
