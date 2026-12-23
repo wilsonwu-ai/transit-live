@@ -67,8 +67,9 @@ async function test(city, mobile, modes) {
   assert.equal(await page.locator('[data-section="front"]').count(), 1);
   assert.equal(await page.locator('a[href="tel:911"]').count(), 1);
   await click("#modal .close");
-  await click("#expand-arrow");
-  await page.waitForSelector("[data-next]");
+  if (mobile) await page.tap("#expand");
+  else await click("#expand-arrow");
+  await page.waitForSelector("#sheet:not([hidden]) [data-next]");
   if (await page.locator("#more-stops").count()) {
     await click("#more-stops");
     assert((await page.locator("[data-next]").count()) > 6);

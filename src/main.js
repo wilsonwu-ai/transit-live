@@ -544,7 +544,7 @@ function remainingStops(next, r) {
   </section>`;
 }
 function renderSheet(force = false) {
-  if (!selected) return;
+  if (!selected || (!force && swipe != null)) return;
   const v = selected,
     p = position(v, at()),
     next = v.times.slice(p.idx),
@@ -626,20 +626,32 @@ function expand(value) {
   sheet.scrollTop = 0;
   renderSheet(true);
 }
+// Let taps finish on the original handle. Replacing it on pointerup can
+// redirect the subsequent click to whichever control moved under the finger.
 let swipe;
-sheet.addEventListener("pointerdown", (e) => {
-  if (!e.target.closest("#expand")) return;
-  swipe = e.clientY;
-  sheet.setPointerCapture(e.pointerId);
-});
-sheet.addEventListener("pointerup", (e) => {
-  if (swipe == null) return;
-  const delta = e.clientY - swipe;
-  swipe = null;
-  if (Math.abs(delta) > 16) expand(delta < 0);
-  else expand(!expanded);
-});
-sheet.addEventListener("pointercancel", () => {
+sheet.addEventListener(
+  "touchstart",
+  (e) => {
+    swipe =
+      e.touches.length === 1 && e.target.closest("#expand")
+        ? e.touches[0].clientY
+        : null;
+  },
+  { passive: true },
+);
+sheet.addEventListener(
+  "touchend",
+  (e) => {
+    if (swipe == null) return;
+    const delta = e.changedTouches[0].clientY - swipe;
+    swipe = null;
+    if (Math.abs(delta) <= 16) return;
+    e.preventDefault();
+    expand(delta < 0);
+  },
+  { passive: false },
+);
+sheet.addEventListener("touchcancel", () => {
   swipe = null;
 });
 function setInfo(content) {
