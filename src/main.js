@@ -5,6 +5,7 @@ import { underground, undergroundHome } from "./underground";
 import { riderReports } from "./report-ui";
 import { labels, tripKey, visible } from "./reports";
 import {
+  Building2,
   TrainFront,
   Bus,
   TramFront,
@@ -240,6 +241,14 @@ if (!night) {
       "Underground</a>",
   );
 }
+if (to && !night) {
+  $("#find").insertAdjacentHTML(
+    "beforeend",
+    '<a id="city3d" href="?city=toronto&view=3d" aria-label="Explore Toronto in 3D">' +
+      icon(Building2) +
+      "<span>City 3D</span></a>",
+  );
+}
 const ui = createMap(
   night ? undergroundHome(to) : home,
   (v) => pick(v),
@@ -339,6 +348,17 @@ async function change(key, first = false) {
     ui.show(net);
     await refresh(true);
     if (id !== generation || !net) return;
+    if (first && to && !night && info.hidden && !selected) {
+      const stop = params.get("stop");
+      if (stop && Object.hasOwn(net.stops, stop))
+        return showStop(net.stops[stop]);
+      const trip = params.get("trip");
+      if (trip) {
+        const vehicle = net.vehicles.find((v) => tripKey(v) === trip);
+        if (vehicle) return pick(vehicle);
+        toast("That streetcar trip has ended.");
+      }
+    }
     if (
       !selected &&
       !line &&
@@ -788,6 +808,13 @@ function showStop(stop) {
         .map((r, i) => '<button data-r="' + i + '">' + badge(r) + "</button>")
         .join("") +
       "</div>" +
+      (to && !night && mode === "ttc" && stop.name === "Union"
+        ? '<a class="dive-link" href="?city=toronto&view=3d&place=union&light=golden">' +
+          icon(Building2) +
+          "Explore Union Station in 3D" +
+          icon(ChevronRight) +
+          "</a>"
+        : "") +
       '<div id="station-reports"></div><div class="actions"><button class="secondary" id="report-stop">' +
       icon(Flag) +
       "Report at this stop</button></div>" +
@@ -1162,7 +1189,10 @@ if (night)
     prefs,
     reportCount: (key) => reports.filter((d) => d.trip === key).length,
   });
-change(base, true);
+change(
+  to && !night && params.get("mode") === "streetcar" ? "streetcar" : base,
+  true,
+);
 alerts();
 setInterval(() => {
   if (!document.hidden && reports.length) updateReports();

@@ -507,3 +507,89 @@ body.night:has(#info:not([hidden])) #toast {
     width: 350px;
   }
 }
+
+#city3d {
+  text-decoration: none;
+  background: #da3938;
+  color: white;
+  padding: 0 11px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 740;
+  min-height: 40px;
+  border-radius: 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#city3d:hover {
+  background: #b72a2d;
+}
+#city3d svg {
+  width: 17px;
+}
+@media (max-width: 1300px) {
+  #find:has(#city3d) #search span {
+    display: none;
+  }
+  #find:has(#city3d) #search {
+    min-width: 38px;
+    width: 40px;
+  }
+}
+@media (max-width: 740px) {
+  #city3d {
+    min-height: 36px;
+    margin-left: 4px;
+    font-size: 12px;
+    padding: 0 9px;
+  }
+}
+@media (max-width: 398px) {
+  #find:has(#city3d) #near {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@media (max-width: 349px) {
+  #city3d svg {
+    display: none;
+  }
+  #find:has(#city3d) #underground {
+    padding: 0 5px;
+  }
+}
+
+@media (min-width: 741px) and (max-width: 880px) and (min-height: 551px) {
+  #find:has(#city3d) {
+    top: calc(var(--gap) + 78px);
+    bottom: auto;
+    right: calc(var(--gap) + 54px);
+    height: 49px;
+    gap: 3px;
+    padding: 4px;
+  }
+  #find:has(#city3d) #near {
+    font-size: 0;
+    gap: 0;
+  }
+  #find:has(#city3d) #underground,
+  #city3d {
+    font-size: 12px;
+    padding: 0 8px;
+  }
+}
+@media (max-height: 550px) {
+  #find:has(#city3d) {
+    display: contents;
+  }
+  #find:has(#city3d) > :not(#city3d) {
+    display: none;
+  }
+  #city3d {
+    position: fixed;
+    top: calc(var(--top) + 62px);
+    right: var(--gap);
+    z-index: 2;
+  }
+}

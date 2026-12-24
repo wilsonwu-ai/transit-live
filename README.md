@@ -6,6 +6,26 @@ Start with a ride in [New York](https://wilsonwu-ai.github.io/transit-live/?city
 
 Choose a network. Tap a vehicle for upcoming stops and **Ride along** to follow it. **Whole line** fits the route and shows other trips. Search for a stop or use **Near me** to see arrivals. Location is used in the browser. The bell opens service alerts and recent rider observations.
 
+## Toronto City 3D
+
+Open **City 3D** from the [TTC map](https://wilsonwu-ai.github.io/transit-live/?city=toronto) or start at the [skyline](https://wilsonwu-ai.github.io/transit-live/?city=toronto&view=3d), [Union Station at golden hour](https://wilsonwu-ai.github.io/transit-live/?city=toronto&view=3d&place=union&light=golden) or [CN Tower plaza](https://wilsonwu-ai.github.io/transit-live/?city=toronto&view=3d&place=plaza). This original Three.js model takes inspiration from [Div’s Toronto Explorer](https://x.com/div8k/status/2135876050848530511). Landmark references include the [City’s Union Station history](https://www.toronto.ca/services-payments/venues-facilities-bookings/booking-city-facilities/union-station/history-of-union-station/) and the [CN Tower fact sheet](https://www.cntower.ca/media/2226/download).
+
+* **Go to** opens six viewpoints. Drag to orbit in Fly or turn in Walk. Move with the on-screen arrows, WASD, arrow keys, scroll or pinch. Q and E change flight altitude. The URL remembers the chosen viewpoint and lighting.
+* The **TTC** toggle shows or hides moving streetcars and the station and trip links in Fly. Station links open the TTC arrival and report panel. Streetcar links open trip details when the trip is still active. A clock marks timetable estimates.
+* The model covers downtown. It uses simplified roof levels, synthetic façades, illustrative lighting and approximate landmark geometry. The scene is for exploring, with no routing or guarantee that walking paths are accessible. It requires WebGL 2 and a browser with gzip DecompressionStream support.
+
+### Toronto geography
+
+Contains information licensed under the [Open Government Licence – Toronto](https://open.toronto.ca/open-data-licence/). The precomputed files under `public/toronto/` are loaded only in City 3D. To regenerate them, use Python 3.12 with NumPy, Shapely 2.1 and GDAL with OpenFileGDB support. Run `python3 scripts/toronto.py INPUT_DIRECTORY` with the following five City downloads in that directory.
+
+* [3D Massing](https://open.toronto.ca/dataset/3d-massing/) as the extracted 2026 Multipatch `.gdb` directory.
+* [Toronto Centreline](https://open.toronto.ca/dataset/toronto-centreline-tcl/) version 2 in EPSG 4326 as `roads.csv`.
+* [Street Tree Data](https://open.toronto.ca/dataset/street-tree-data/) in EPSG 4326 as `trees.csv`.
+* [Green Spaces](https://open.toronto.ca/dataset/green-spaces/) in EPSG 4326 as `parks.geojson`.
+* [Waterbodies and Rivers](https://open.toronto.ca/dataset/topographic-mapping-waterbodies-and-rivers/) Water Body in EPSG 4326 as `lake.geojson`.
+
+Run `BASE=http://localhost:5173/ node test/toronto-browser.mjs` to check the TTC handoff, lighting, landmarks and controls in Chrome on desktop and emulated mobile.
+
 ## Underground
 
 [New York network](https://wilsonwu-ai.github.io/transit-live/?city=nyc&underground=1) · [Ride in New York](https://wilsonwu-ai.github.io/transit-live/?city=nyc&underground=1&ride=1) · [Toronto network](https://wilsonwu-ai.github.io/transit-live/?city=toronto&underground=1) · [Ride in Toronto](https://wilsonwu-ai.github.io/transit-live/?city=toronto&underground=1&ride=1)
