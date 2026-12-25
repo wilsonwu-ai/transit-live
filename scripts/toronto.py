@@ -138,7 +138,7 @@ def street_map():
               'Local': 7, 'Expressway': 13, 'Expressway Ramp': 7, 'Laneway': 4,
               'Trail': 3, 'Major Railway': -1, 'Minor Railway': -1}
     bounds = geo.box(-3600, -3700, 3600, 1800)
-    roads = []
+    roads, names = [], []
     for row in csv.DictReader((ROOT/'roads.csv').open()):
         kind = row['FEATURE_CODE_DESC']
         if kind not in widths:
@@ -152,6 +152,8 @@ def street_map():
             for part in geo.get_parts(line.intersection(bounds).simplify(.75)):
                 if part.length < 2:
                     continue
+                name = row["LINEAR_NAME_FULL"]
+                names.append(name if name != "None" else "")
                 roads.append([widths[kind], int(kind.startswith('Expressway')), *flat(part.coords)])
     trees = []
     for row in csv.reader((ROOT/'trees.csv').open()):
@@ -176,7 +178,7 @@ def street_map():
             for p in geo.get_parts(shape.simplify(1.6)):
                 if p.geom_type=='Polygon' and p.area > 100:
                     areas.append([kind, flat(p.exterior.coords[:-1]), *[flat(h.coords[:-1]) for h in p.interiors]])
-    return dict(roads=roads, trees=trees, areas=areas)
+    return dict(roads=roads, trees=trees, areas=areas, names=names)
 
 
 if __name__ == '__main__':

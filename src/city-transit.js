@@ -67,7 +67,7 @@ export function transit(scene, container) {
   }
   refresh();
   setInterval(refresh, 60000);
-  function animate() {
+  function animate(vehicle, camera) {
     if (!layer.visible || !streetcars) return;
     const time = viewTime(streetcars);
     let index = 0;
@@ -97,7 +97,17 @@ export function transit(scene, container) {
           0.124,
           cz + 1.54 * Math.sin(angle),
         );
-        m.visible = true;
+        // A GPS update can put a tram right on top of the chase camera.
+        // Preserve its mini-map location but hide any intersecting coach.
+        m.visible =
+          !vehicle ||
+          vehicle.raised ||
+          (Math.hypot(m.position.x - vehicle.x, m.position.z - vehicle.z) >
+            6.6 &&
+            Math.hypot(
+              m.position.x - camera.position.x,
+              m.position.z - camera.position.z,
+            ) > 5.55);
       }
     }
     for (; index < pool.length; index++) pool[index].visible = false;
@@ -162,6 +172,7 @@ export function transit(scene, container) {
   }
   return {
     animate,
+    locations: () => (layer.visible ? vehicles : []),
     project,
     set(enabled) {
       layer.visible = enabled;

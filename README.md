@@ -14,6 +14,19 @@ Open **City 3D** from the [TTC map](https://wilsonwu-ai.github.io/transit-live/?
 * The **TTC** toggle shows or hides moving streetcars and the station and trip links in Fly. Station links open the TTC arrival and report panel. Streetcar links open trip details when the trip is still active. A clock marks timetable estimates.
 * The model covers downtown. It uses simplified roof levels, synthetic façades, illustrative lighting and approximate landmark geometry. The scene is for exploring, with no routing or guarantee that walking paths are accessible. It requires WebGL 2 and a browser with gzip DecompressionStream support.
 
+### Drive and Bike
+
+[Drive King Street West](https://wilsonwu-ai.github.io/transit-live/?city=toronto&view=3d&vehicle=coupe&street=king&light=golden) · [Ride through Roundhouse Park](https://wilsonwu-ai.github.io/transit-live/?city=toronto&view=3d&vehicle=bike&street=park&weather=fall) · [Try the driver's view on a rainy night](https://wilsonwu-ai.github.io/transit-live/?city=toronto&view=3d&vehicle=taxi&street=yonge&light=night&camera=cab&weather=rain)
+
+Trackside's original vehicles and driving mechanics are inspired by the [Toronto Simulator driving and cycling video](https://x.com/thirdchillest/status/2136312669745651720). Choose **Drive** or **Bike** in City 3D. Tap an ambient vehicle to take it over, or choose the coupe, taxi, pickup, patrol SUV, city bus or bike in **Vehicles**. **Go to** changes your starting location. The URL shares your starting street, vehicle, camera, weather and lighting. The speed display uses km/h.
+
+* Hold W or Up to accelerate. S or Down brakes and reverses. Steer with A and D or Left and Right. Space brakes. Touchscreens support steering and accelerating together.
+* C cycles through Chase, First person and Wide. Drag to look around. R returns you to the start. Choose Walk to get out, or Fly to see the city from above.
+* Switch between summer, spring, autumn, snow and rain. Weather changes trees, road surfaces and traction. On the mini-map, red markers represent the existing streetcar estimates, including timetable fallback. Ordinary road traffic and the drivable city bus are simulated.
+* Street names and road geometry come from Toronto Centreline. The vehicle simulation simplifies travel lanes, intersections, elevated roads and obstacles. The Roundhouse Park cycling path, roadside furniture and storefronts are illustrative. Do not use the simulation for navigation.
+
+Run `BASE=http://localhost:5173/ node test/drive-browser.mjs` to check desktop keyboard and mobile touch controls, vehicle switching, cameras, weather and returning to Walk and Fly.
+
 ### Toronto geography
 
 Contains information licensed under the [Open Government Licence – Toronto](https://open.toronto.ca/open-data-licence/). The precomputed files under `public/toronto/` are loaded only in City 3D. To regenerate them, use Python 3.12 with NumPy, Shapely 2.1 and GDAL with OpenFileGDB support. Run `python3 scripts/toronto.py INPUT_DIRECTORY` with the following five City downloads in that directory.

@@ -1,0 +1,351 @@
+.motoring #caption,
+.motoring #steer {
+  display: none;
+}
+#instruments {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+#instruments button,
+#instruments .choices {
+  pointer-events: auto;
+}
+#instruments button {
+  user-select: none;
+  -webkit-user-select: none;
+}
+#instruments button:active,
+.drive-pad button.pressed {
+  color: #0f2336;
+  background: white;
+}
+#instruments .speed-pill {
+  position: absolute;
+  top: calc(var(--top) + 61px);
+  left: var(--margin);
+  padding: 8px 16px;
+  gap: 8px;
+  border-radius: 18px;
+  background: #111b29c9;
+}
+.speed-pill strong {
+  font:
+    700 31px/1 "Space Grotesk Variable",
+    sans-serif;
+  min-width: 36px;
+  text-align: right;
+}
+.speed-pill span {
+  font-size: 10px;
+  font-weight: 600;
+}
+.speed-pill span b {
+  color: #7ff5e1;
+}
+.speed-pill > div {
+  border-left: 1px solid #ffffff45;
+  padding-left: 12px;
+  margin-left: 4px;
+}
+#vehicle-name,
+#street-name {
+  display: block;
+  white-space: nowrap;
+  max-width: 185px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#vehicle-name {
+  font-size: 11px;
+  opacity: 0.8;
+}
+#street-name {
+  font-size: 14px;
+}
+#instruments #mini {
+  position: absolute;
+  left: var(--margin);
+  bottom: var(--bottom);
+  width: clamp(112px, 14vw, 174px);
+  height: auto;
+  border-radius: 50%;
+  border: 3px solid #ffffffc4;
+  opacity: 0.87;
+  box-shadow: 0 3px 21px #02182c6b;
+}
+#vehicle-tools {
+  display: grid;
+  gap: 8px;
+  position: absolute;
+  right: var(--margin);
+  top: calc(var(--top) + 61px);
+}
+#vehicle-tools button {
+  padding: 0 13px;
+  justify-content: start;
+  gap: 9px;
+  min-width: 110px;
+  height: 43px;
+}
+#vehicle-tools button:hover,
+#vehicle-tools [aria-expanded="true"] {
+  background: #314c65;
+}
+#vehicle-tools #restart {
+  margin-top: 4px;
+}
+#instruments .choices {
+  position: absolute;
+  right: calc(var(--margin) + 122px);
+  top: calc(var(--top) + 61px);
+  width: 207px;
+  display: grid;
+  gap: 3px;
+  border-radius: 21px;
+  padding: 8px;
+  background: #112030ed;
+  z-index: 5;
+  max-height: calc(100dvh - 182px);
+  overflow: auto;
+}
+#instruments .choices strong {
+  font-size: 12px;
+  padding: 7px 12px 4px;
+  color: #bdd0e5;
+}
+#instruments .choices button {
+  justify-content: flex-start;
+  gap: 10px;
+  height: 40px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+.choices [aria-pressed="true"] {
+  background: #ecf2f7;
+  color: #142535;
+}
+#instruments #routes {
+  top: auto;
+  right: auto;
+  bottom: calc(var(--bottom) + 65px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 245px;
+}
+#stuck {
+  position: absolute;
+  bottom: calc(var(--bottom) + 71px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 17px;
+  background: #172337ed;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 650;
+}
+.drive-pad {
+  position: absolute;
+  bottom: var(--bottom);
+  gap: 8px;
+  display: flex;
+}
+#turn {
+  left: calc(var(--margin) + clamp(112px, 14vw, 174px) + 19px);
+}
+#pedals {
+  right: var(--margin);
+}
+.drive-pad button.pill {
+  height: 54px;
+  width: 54px;
+  border-radius: 50%;
+  justify-content: center;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+.drive-pad button svg {
+  width: 24px;
+  height: 24px;
+}
+#pedals button:last-child {
+  background-color: #ddedff;
+  color: #0b2537;
+}
+#pedals button:last-child.pressed {
+  background-color: #76f1ce;
+}
+@media (max-width: 1170px) {
+  #turn {
+    left: var(--margin);
+  }
+  #instruments #mini {
+    bottom: calc(var(--bottom) + 72px);
+  }
+  #caption {
+    bottom: calc(var(--bottom) + 71px);
+  }
+}
+@media (max-width: 860px) {
+  #vehicle-tools button {
+    min-width: 44px;
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  #vehicle-tools span {
+    display: none;
+  }
+  #instruments .choices {
+    right: calc(var(--margin) + 54px);
+  }
+  #dock button {
+    padding: 0 10px;
+  }
+  #instruments #mini {
+    width: 104px;
+  }
+}
+@media (max-width: 750px) {
+  #dock {
+    gap: 1px;
+    padding: 5px;
+    width: min(395px, calc(100% - 21px));
+    justify-content: space-between;
+  }
+  #dock button {
+    display: flex;
+    flex-direction: column;
+    height: 48px;
+    gap: 2px;
+    padding: 0;
+    width: 19.5%;
+    font-size: 11px;
+    border-radius: 19px;
+  }
+  #dock #places svg:last-child {
+    display: none;
+  }
+  .motoring #heading {
+    display: none;
+  }
+  #vehicle-tools {
+    top: calc(var(--top) + 54px);
+    gap: 6px;
+  }
+  #instruments .speed-pill {
+    top: calc(var(--top) + 54px);
+    padding: 6px 11px;
+    gap: 5px;
+  }
+  .speed-pill strong {
+    font-size: 25px;
+    min-width: 29px;
+  }
+  .speed-pill > div {
+    padding-left: 8px;
+  }
+  #street-name {
+    font-size: 12px;
+    max-width: 149px;
+  }
+  #vehicle-name {
+    font-size: 10px;
+  }
+  #instruments #mini {
+    width: 91px;
+    bottom: auto;
+    top: calc(var(--top) + 111px);
+    border-width: 2px;
+  }
+  .drive-pad {
+    bottom: calc(var(--bottom) + 73px);
+    gap: 7px;
+  }
+  .drive-pad button.pill {
+    width: clamp(54px, 15vw, 68px);
+    height: clamp(54px, 15vw, 68px);
+  }
+  #stuck {
+    bottom: calc(var(--bottom) + 154px);
+    font-size: 12px;
+  }
+  #instruments .choices {
+    top: calc(var(--top) + 54px);
+  }
+  #instruments #routes {
+    bottom: calc(var(--bottom) + 72px);
+  }
+}
+@media (max-height: 550px) {
+  #instruments #mini,
+  .motoring #heading {
+    display: none;
+  }
+  #instruments .speed-pill {
+    top: calc(var(--top) + 53px);
+  }
+  #vehicle-tools {
+    display: flex;
+    top: calc(var(--top) + 54px);
+    gap: 4px;
+  }
+  #vehicle-tools #restart {
+    margin-top: 0;
+  }
+  #vehicle-tools button {
+    width: 39px;
+    min-width: 39px;
+    height: 39px;
+    justify-content: center;
+    padding: 0;
+  }
+  #vehicle-tools span {
+    display: none;
+  }
+  #instruments .choices {
+    top: calc(var(--top) + 99px);
+    right: var(--margin);
+    max-height: calc(100dvh - 134px);
+  }
+  #instruments #routes {
+    top: auto;
+    max-height: calc(100dvh - 160px);
+  }
+  #instruments .choices button {
+    height: 33px;
+  }
+  .drive-pad {
+    bottom: var(--bottom);
+  }
+  #dock {
+    width: min(365px, calc(100vw - 269px));
+    justify-content: center;
+    padding: 4px;
+  }
+  #dock button {
+    width: 20%;
+    padding: 0;
+    font-size: 11px;
+    flex-direction: column;
+    gap: 1px;
+  }
+  #dock #places svg:last-child {
+    display: none;
+  }
+  .drive-pad button.pill {
+    width: 47px;
+    height: 47px;
+  }
+  #caption {
+    bottom: var(--bottom);
+  }
+  #caption h1 {
+    font-size: 15px;
+  }
+}
+#city-scene #instruments [hidden] {
+  display: none;
+}

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { shopWindows } from "./drive/storefronts.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 export const local = ([lon, lat]) => [
@@ -62,6 +63,9 @@ export function atmosphere(scene, renderer) {
     glow: { value: new T.Color() },
     night: { value: 0 },
     amber: { value: 0 },
+    rain: { value: 0 },
+    snow: { value: 0 },
+    beams: { value: new T.Vector4(0, 0, 0, 0) },
   };
   const dome = new T.Mesh(
     new T.SphereGeometry(12500, 32, 18),
@@ -73,7 +77,7 @@ export function atmosphere(scene, renderer) {
       void main(){ray=position; gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);}`,
       fragmentShader: `varying vec3 ray;
       uniform vec3 zenith,horizon,sunDir,glow;
-      uniform float night,amber;
+      uniform float night,amber,rain,snow;
       ${noise}
       void main(){
         vec3 d=normalize(ray);
@@ -86,6 +90,8 @@ export function atmosphere(scene, renderer) {
         sky=mix(sky,mix(vec3(1.,.966,.92),glow,.46)*(.73+c*.24),cover*(.79-.76*night));
         sky+=glow*(pow(disc,11.)*.26+pow(disc,380.)*.88+smoothstep(.99987,.9999,disc))*(1.-night);
         sky+=night*step(.9991,hash(floor(d.xy*580.)))*h*.45;
+        sky=mix(sky,vec3(.25,.321,.423)*(1.-.93*night)*(.6+c*.65),.85*rain);
+        sky=mix(sky,vec3(.59,.66,.75)*(1.-.94*night),.76*snow);
         gl_FragColor=vec4(sky,1.);
         #include <colorspace_fragment>
       }`,
@@ -130,9 +136,11 @@ export function atmosphere(scene, renderer) {
 
 // Use metre-based UVs for curtain walls, masonry, spandrels and roof membranes.
 function windows(uniforms) {
+  const shops = shopWindows();
   const m = new T.MeshLambertMaterial();
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
+    s.uniforms.shops = { value: shops };
     s.vertexShader =
       `attribute vec2 style; varying vec2 facade, cell; varying vec3 coord, norm;
       ` +
@@ -142,7 +150,7 @@ function windows(uniforms) {
        facade=style; cell=uv; coord=position; norm=normal;`,
       );
     s.fragmentShader =
-      `uniform float night,amber; varying vec2 facade,cell; varying vec3 coord,norm;
+      `uniform sampler2D shops;uniform float night,amber,snow; varying vec2 facade,cell; varying vec3 coord,norm;
     uniform vec3 horizon,zenith,sunDir;
     ${noise}
     ` +
@@ -158,7 +166,7 @@ function windows(uniforms) {
         float grain=hash(floor(cell*3.));
         float tile=hash(floor(cell*.2));
         vec3 roof=mix(vec3(.175,.165,.158),vec3(.59,.61,.63),seed);
-        diffuseColor.rgb=roof*(.79+.14*grain+.15*tile);
+        diffuseColor.rgb=mix(roof,vec3(.87,.91,.94),snow)*(.79+.14*grain+.15*tile);
       }else{
         bool brick=kind>3.5;
         bool stone=kind>2.5;
@@ -186,7 +194,14 @@ function windows(uniforms) {
         totalEmissiveRadiance+=pane*lit*mix(vec3(1.,.535,.22),vec3(.93,.94,1.),floorTint)*(.036+.7*night+.15*amber);
         diffuseColor.rgb=mix(wall*(.84+.16*floorTint),glass,pane)*shade;
         if(kind==2.) diffuseColor.rgb+=band*.19;
-        if(h<4.1)diffuseColor.rgb*=.6;
+        if(h<4.1){
+          vec2 origin=coord.xz-vec2(-norm.z,norm.x)*cell.x;
+          float shop=mod(floor(hash(floor(origin+.125))*32.)+floor(cell.x/14.)*3.,8.);
+          vec3 storefront=texture2D(shops,vec2(1.-fract(cell.x/14.),(7.-shop+clamp(h/4.1,.005,.995))/8.)).rgb;
+          float close=(1.-smoothstep(65.,175.,length(cameraPosition-coord)))*.86;
+          diffuseColor.rgb=mix(diffuseColor.rgb*.6,storefront,close);
+          totalEmissiveRadiance=mix(totalEmissiveRadiance,storefront*(.29+.68*night+.16*amber)+vec3(.007,.023,.036),close);
+        }
       }`,
       );
   };
@@ -243,6 +258,10 @@ export function cityBlocks(scene, blocks, uniforms) {
               : 3;
     const shape = loop(ring);
     if (T.ShapeUtils.isClockWise(shape)) shape.reverse();
+    // Step taller envelopes back by a few centimetres where the source
+    // places two faces on the same wall. This avoids flickering up close.
+    const center = new T.Box2().setFromPoints(shape).getCenter(new T.Vector2());
+    for (const corner of shape) corner.lerp(center, Math.sqrt(h) * 0.00047);
     const top = p.length / 3;
     for (const v of shape) {
       p.push(v.x, h, v.y);
@@ -309,7 +328,7 @@ export function cityBlocks(scene, blocks, uniforms) {
 
 // Ground paths share one planar mesh per surface. Distances along each segment
 // provide continuous dashed lane markings without individual line meshes.
-function strips(scene, roads) {
+function strips(scene, roads, uniforms) {
   const layers = new Map();
   function layer(color, height, mark = 0) {
     const key = [color, height, mark].join();
@@ -353,7 +372,7 @@ function strips(scene, roads) {
         }
       } else {
         if (w > 5 && !raised) quad(concrete, w + 5);
-        const express = raised && a.y > 40 && a.y < 600;
+        const express = raised;
         quad(
           layer(
             w === 3 ? 0xb39f8a : w < 6 ? 0x89857f : 0x55555a,
@@ -378,22 +397,53 @@ function strips(scene, roads) {
       polygonOffsetFactor: -height * 20,
       polygonOffsetUnits: -Math.round(height * 100),
     });
-    if (mark) {
+    if (height >= 0.1) {
       mat.defines = { USE_UV: 1, LANES: mark };
       mat.onBeforeCompile = (s) => {
-        s.fragmentShader = s.fragmentShader.replace(
-          "#include <color_fragment>",
-          `
+        Object.assign(s.uniforms, uniforms);
+        s.vertexShader =
+          "varying vec3 roadPos;\n" +
+          s.vertexShader.replace(
+            "#include <begin_vertex>",
+            "#include <begin_vertex>\nroadPos=position;",
+          );
+        s.fragmentShader =
+          "uniform float rain,snow,night;uniform vec4 beams;varying vec3 roadPos;\n" +
+          noise +
+          s.fragmentShader.replace(
+            "#include <color_fragment>",
+            `
       float dash=step(4.,mod(vUv.y,7.));
       float edge=abs(vUv.x);
       float aa=max(fwidth(vUv.x),.012);
+      float asphalt=hash(floor(roadPos.xz*78.));
+      float worn=cloud(roadPos.xz*.42);
+      diffuseColor.rgb*=(.58+.46*asphalt+.25*worn)*(.93+.12*sin(edge*3.7));
+      vec2 car=roadPos.xz-beams.xy;
+      float head=dot(car,beams.zw);
+      float side=dot(car,vec2(beams.w,-beams.z));
+      float shine=smoothstep(.3,2.1,head)*(1.-smoothstep(3.,24.,head))*(1.-smoothstep(.4,2.+head*.21,abs(side)));
+      totalEmissiveRadiance+=vec3(.86,.89,1.)*shine*(.013+.156*night);
+      if(LANES>0)
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.68,.33),(1.-smoothstep(.06,.06+aa,edge))*min(1.,.145/aa));
       if(LANES==2) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86),dash*(1.-smoothstep(.06,.06+aa,abs(edge-3.3)))*min(1.,.16/aa));
+      if(snow>.5){
+       float track=abs(fract((edge+.26*worn)/3.25)-.5);
+       float cover=smoothstep(.04,.21,abs(track-.25)+.08*worn);
+       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.79,.86)*(.8+.19*asphalt),cover*.92);
+      }
+      if(rain>.5){
+        float glare=pow(1.-abs(normalize(vViewPosition).y),4.);
+        float stripe=cloud(vec2(edge*2.+asphalt*.21,vUv.y*.131));
+        diffuseColor.rgb*=.42+.47*worn;
+        totalEmissiveRadiance+=glare*(.4+.6*stripe)*(.23+step(.72,stripe)*.34)*mix(vec3(.61,.74,.91),vec3(.31,.17,.102),night);
+      }
       `,
-        );
+          );
       };
     }
     const mesh = new T.Mesh(geo, mat);
+    if (height === 0.052) mesh.name = "pavement";
     mesh.receiveShadow = true;
     scene.add(mesh);
   }
@@ -437,6 +487,7 @@ export function grove(scene, trees) {
         ),
       );
     }
+    leaves.name = "leaves";
     leaves.receiveShadow = leaves.castShadow = true;
     scene.add(leaves);
   }
@@ -475,6 +526,7 @@ export function grove(scene, trees) {
       );
     }
   }
+  crowns.name = "leaves";
   for (const mesh of [trunks, crowns]) {
     mesh.castShadow = mesh.receiveShadow = true;
     scene.add(mesh);
@@ -488,6 +540,7 @@ export function terrain(scene, { areas, roads, trees }, uniforms) {
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
+  ground.name = "pavement";
   scene.add(ground);
   for (const type of [0, 1]) {
     const sections = [];
@@ -527,11 +580,26 @@ export function terrain(scene, { areas, roads, trees }, uniforms) {
       };
     if (type) mat.defines = { USE_UV: 1 };
     const mesh = new T.Mesh(mergeGeometries(sections), mat);
+    if (!type) {
+      mesh.name = "grass";
+      mat.defines = { USE_UV: 1 };
+      mat.onBeforeCompile = (s) => {
+        s.fragmentShader =
+          noise +
+          s.fragmentShader.replace(
+            "#include <color_fragment>",
+            `
+        float tufts=hash(floor(vUv*17.));
+        diffuseColor.rgb*=.71+.24*tufts+.24*cloud(vUv*.39);
+       `,
+          );
+      };
+    }
     mesh.position.y = type ? 0.035 : 0.019;
     mesh.receiveShadow = true;
     scene.add(mesh);
   }
-  strips(scene, roads);
+  strips(scene, roads, uniforms);
   grove(scene, trees);
 }
 

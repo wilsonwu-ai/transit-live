@@ -1,6 +1,19 @@
 import * as T from "three";
 import {
   ArrowLeft,
+  ArrowRight,
+  CarFront,
+  CarTaxiFront,
+  Truck,
+  Bike,
+  Siren,
+  BusFront,
+  CloudSun,
+  CloudRain,
+  Flower2,
+  Leaf,
+  Snowflake,
+  Video,
   ChevronDown,
   TramFront,
   Sun,
@@ -25,7 +38,9 @@ import {
 } from "./city-world";
 import { landmarks, stationPoint } from "./landmarks";
 import { transit } from "./city-transit";
+import { driving } from "./drive/drive";
 import "./toronto.css";
+import "./drive/drive.css";
 
 const places = {
   skyline: {
@@ -92,6 +107,7 @@ export async function start(query) {
   root.prepend(canvas);
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(50, 1, 0.22, 18000);
+  scene.add(camera);
   const light = atmosphere(scene, renderer);
   const [land, blocks] = await Promise.all([
     dataset("terrain"),
@@ -132,6 +148,8 @@ export async function start(query) {
  <button id="places" aria-expanded="false" aria-controls="destinations">${icon("map-pin")} Go to ${icon("chevron-down")}</button>
  <button id="fly">${icon("plane")} Fly</button>
  <button id="walk">${icon("footprints")} Walk</button>
+ <button id="drive">${icon("car-front")} Drive</button>
+ <button id="bike">${icon("bike")} Bike</button>
  </div>
  <nav id="destinations" class="pill" aria-label="Destinations" hidden>
  ${Object.entries(places)
@@ -147,29 +165,13 @@ export async function start(query) {
  </div>
  <dialog><button class="pill" id="dismiss" aria-label="Close">${icon("x")}</button>
  <h2>Explore Toronto</h2>
- <p>Drag to orbit in Fly or look around in Walk. Scroll or pinch to move closer. Use the arrow buttons to move, or move with WASD and the arrow keys. Q and E change altitude in Fly.</p>
+ <p>Drag to orbit in Fly or look around in Walk. Scroll or pinch to move closer. Move with WASD, arrow keys or the on-screen arrows. Q and E change altitude in Fly.</p>
+ <p>Choose Drive or Bike. Hold ↑ to accelerate, ↓ to brake or reverse and ← or → to steer. WASD and the on-screen arrows work too. Space brakes, C changes camera and R resets your vehicle.</p>
+ <p>Tap a passing car to take the wheel. Use Vehicles to switch rides, Go to for a different street, and the weather button to change seasons. Drive and Bike are simulations for exploring downtown. The mini-map shows nearby TTC streetcars in red. Traffic, storefronts and the cycling path in Roundhouse Park are illustrative.</p>
  <p>Pick a place to reset the camera. Select a station or streetcar in Fly to open its TTC details. The clock symbol marks scheduled trips.</p>
  <p>Streetcars use the TTC map’s feed and timetable fallback. Positions are estimates. The downtown model uses simplified buildings and illustrative materials.</p>
- <small>Contains information licensed under the <a href="https://open.toronto.ca/open-data-licence/" target="_blank" rel="noopener">Open Government Licence – Toronto</a>. Inspired by <a href="https://x.com/div8k/status/2135876050848530511" target="_blank" rel="noopener">Div’s Toronto Explorer</a>.</small></dialog>`,
+ <small>Contains information licensed under the <a href="https://open.toronto.ca/open-data-licence/" target="_blank" rel="noopener">Open Government Licence – Toronto</a>. Inspired by <a href="https://x.com/div8k/status/2135876050848530511" target="_blank" rel="noopener">Div’s Toronto Explorer</a> and <a href="https://x.com/thirdchillest/status/2136312669745651720" target="_blank" rel="noopener">Toronto Simulator’s driving and cycling</a>.</small></dialog>`,
   );
-  createIcons({
-    icons: {
-      ArrowLeft,
-      ChevronDown,
-      TramFront,
-      Sun,
-      Sunset,
-      Moon,
-      Footprints,
-      Plane,
-      MapPin,
-      CircleHelp,
-      X,
-      RotateCcw,
-      ArrowUp,
-      ArrowDown,
-    },
-  });
   const traffic = transit(scene, $("#markers"));
   const center = new T.Vector3(),
     focus = new T.Vector3(),
@@ -185,6 +187,51 @@ export async function start(query) {
     lastMove = 0;
   const keys = new Set(),
     touches = new Map();
+  const drive = driving({
+    scene,
+    camera,
+    land,
+    light,
+    query,
+    canStep,
+    keys,
+    traffic,
+    menu,
+    redraw,
+    save,
+    onMode: renderMode,
+  });
+  createIcons({
+    icons: {
+      ArrowLeft,
+      ArrowRight,
+      CarFront,
+      CarTaxiFront,
+      Truck,
+      Bike,
+      Siren,
+      BusFront,
+      CloudSun,
+      CloudRain,
+      Flower2,
+      Leaf,
+      Snowflake,
+      Video,
+      ChevronDown,
+      TramFront,
+      Sun,
+      Sunset,
+      Moon,
+      Footprints,
+      Plane,
+      MapPin,
+      CircleHelp,
+      X,
+      RotateCcw,
+      ArrowUp,
+      ArrowDown,
+    },
+  });
   function redraw() {
     dirty = true;
   }
@@ -200,11 +247,18 @@ export async function start(query) {
     redraw();
   }
   function renderMode() {
-    $("#fly").setAttribute("aria-pressed", String(!walk));
-    $("#walk").setAttribute("aria-pressed", String(walk));
+    const vehicle = drive.current;
+    $("#fly").setAttribute("aria-pressed", String(!vehicle && !walk));
+    $("#walk").setAttribute("aria-pressed", String(!vehicle && walk));
+    $("#drive").setAttribute(
+      "aria-pressed",
+      String(!!vehicle && vehicle.kind !== "bike"),
+    );
+    $("#bike").setAttribute("aria-pressed", String(vehicle?.kind === "bike"));
     $("#mode").textContent = walk ? "On foot" : "In flight";
   }
   function choose(key) {
+    drive.end();
     place = key;
     const p = places[key];
     walk = !!p.walk;
@@ -235,6 +289,23 @@ export async function start(query) {
     $("#places").setAttribute("aria-expanded", String(state));
   }
   function setMode(onFoot) {
+    const v = drive.end();
+    if (v) {
+      if (v.raised && onFoot) return choose("plaza");
+      walk = onFoot;
+      yaw = v.angle;
+      pitch = walk ? 0 : -0.68;
+      distance = walk ? 0 : 420;
+      center.set(v.x, walk ? 1.83 : 16, v.z);
+      camera.fov = walk ? 75 : 56;
+      camera.updateProjectionMatrix();
+      $("#union-link").hidden = true;
+      $("h1").textContent = v.name || "Toronto";
+      save("place", place);
+      renderMode();
+      redraw();
+      return;
+    }
     if (walk === onFoot) return;
     if (onFoot) {
       choose(
@@ -256,6 +327,7 @@ export async function start(query) {
     redraw();
   }
   function zoom(delta) {
+    if (drive.current) return drive.zoom(delta);
     if (walk) move(0, clamp(-delta * 9, -2, 2));
     else distance = clamp(distance * Math.exp(delta), 12, 2380);
     redraw();
@@ -266,7 +338,8 @@ export async function start(query) {
     );
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
-    if (place)
+    if (drive.current) drive.resize();
+    else if (place)
       camera.fov =
         places[place].fov + (camera.aspect < 1 ? (walk ? 15 : 10) : 0);
     camera.updateProjectionMatrix();
@@ -274,10 +347,12 @@ export async function start(query) {
   }
   function draw(t) {
     requestAnimationFrame(draw);
-    const step = Math.min(0.06, (t - lastMove) * 0.001);
+    const step = Math.min(0.12, (t - lastMove) * 0.001);
     lastMove = t;
     if (document.hidden || $("dialog").open) return;
-    if (keys.size) {
+    const vehicle = drive.update(t, step);
+    if (vehicle.animate) dirty = true;
+    if (!drive.current && keys.size) {
       const held = (a, b) => Number(keys.has(a) || keys.has(b));
       const s = step * (keys.has("shift") ? 19 : 6);
       move(
@@ -286,20 +361,27 @@ export async function start(query) {
         (held("e") - held("q")) * s,
       );
     }
-    if (!dirty && (!enabled || t - previous < (walk || reduce ? 900 : 180)))
+    if (
+      !dirty &&
+      ((!enabled && !drive.current) ||
+        t - previous < (reduce ? 900 : drive.current ? 65 : walk ? 900 : 180))
+    )
       return;
     previous = t;
     dirty = false;
-    dir.set(
-      Math.sin(yaw) * Math.cos(pitch),
-      Math.sin(pitch),
-      -Math.cos(yaw) * Math.cos(pitch),
-    );
-    camera.position.copy(center).addScaledVector(dir, -distance);
-    focus.copy(camera.position).add(dir);
-    camera.lookAt(focus);
+    if (!drive.current) {
+      dir.set(
+        Math.sin(yaw) * Math.cos(pitch),
+        Math.sin(pitch),
+        -Math.cos(yaw) * Math.cos(pitch),
+      );
+      camera.position.copy(center).addScaledVector(dir, -distance);
+      focus.copy(camera.position).add(dir);
+      camera.lookAt(focus);
+    }
     camera.updateMatrixWorld();
-    const heading = ((Math.round((yaw * 180) / Math.PI) % 360) + 360) % 360;
+    const heading =
+      ((Math.round(((vehicle.yaw ?? yaw) * 180) / Math.PI) % 360) + 360) % 360;
     $("#bearing").textContent =
       ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][
         Math.round(heading / 45) % 8
@@ -307,16 +389,42 @@ export async function start(query) {
       "  " +
       heading +
       "°";
-    traffic.animate();
-    traffic.project(camera, !walk);
+    traffic.animate(drive.current, camera);
+    traffic.project(camera, !walk && !drive.current);
     renderer.render(scene, camera);
   }
-  $("#places").onclick = () => menu($("#destinations").hidden);
+  $("#places").onclick = () =>
+    drive.current ? drive.panel("routes") : menu($("#destinations").hidden);
+  $("#drive").onclick = () => {
+    if (drive.current && drive.current.kind !== "bike")
+      return drive.panel("fleet");
+    drive.begin(
+      "coupe",
+      drive.current?.street ||
+        {
+          union: "union",
+          harbour: "quay",
+          tower: "tower",
+          plaza: "tower",
+          rogers: "tower",
+        }[place] ||
+        "king",
+    );
+  };
+  $("#bike").onclick = () => {
+    if (drive.current?.kind === "bike") return drive.panel("fleet");
+    drive.begin(
+      "bike",
+      drive.current?.street || (place === "union" ? "union" : "park"),
+    );
+  };
   $("#reset").onclick = () => choose(place);
   $("#fly").onclick = () => setMode(false);
   $("#walk").onclick = () => setMode(true);
   $("#help").onclick = () => {
     menu(false);
+    drive.release();
+    drive.panel();
     $("dialog").showModal();
   };
   $("#dismiss").onclick = () => $("dialog").close();
@@ -345,12 +453,24 @@ export async function start(query) {
       if (!e.detail) move(0, k === "w" ? 1 : -1);
     };
   }
+  let tap;
   canvas.onpointerdown = (e) => {
+    tap = touches.size ? null : [e.clientX, e.clientY];
     menu(false);
+    drive.panel();
+    drive.drag(true);
     canvas.setPointerCapture(e.pointerId);
     touches.set(e.pointerId, new T.Vector2(e.clientX, e.clientY));
   };
-  canvas.onlostpointercapture = (e) => touches.delete(e.pointerId);
+  canvas.onpointerup = (e) => {
+    if (tap && Math.hypot(tap[0] - e.clientX, tap[1] - e.clientY) < 5)
+      drive.take(e.clientX, e.clientY);
+    tap = null;
+  };
+  canvas.onlostpointercapture = (e) => {
+    touches.delete(e.pointerId);
+    if (!touches.size) drive.drag(false);
+  };
   canvas.onpointermove = (e) => {
     const pos = touches.get(e.pointerId);
     if (!pos) return;
@@ -362,6 +482,7 @@ export async function start(query) {
     if (other)
       zoom(Math.log(Math.max(1, before) / Math.max(1, pos.distanceTo(other))));
     else {
+      if (drive.current) return drive.look(dx, dy);
       yaw -= dx * (walk ? 0.004 : 0.005);
       pitch = clamp(
         pitch + dy * 0.004,
@@ -383,6 +504,20 @@ export async function start(query) {
     if ($("dialog").open || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === "escape") menu(false);
+    if (drive.current) {
+      if (!e.repeat) drive.key(k);
+      if (
+        k === " " &&
+        (drive.current.speed !== 0 ||
+          e.target.tagName !== "BUTTON" ||
+          !e.target.matches(":focus-visible") ||
+          keys.has(" "))
+      ) {
+        e.preventDefault();
+        keys.add(k);
+        return;
+      }
+    }
     if (
       [
         "arrowup",
@@ -419,6 +554,12 @@ export async function start(query) {
   choose(
     Object.hasOwn(places, query.get("place")) ? query.get("place") : "skyline",
   );
+  if (
+    ["coupe", "pickup", "bus", "bike", "taxi", "patrol"].includes(
+      query.get("vehicle"),
+    )
+  )
+    drive.begin(query.get("vehicle"), query.get("street"));
   draw(performance.now());
   $("#loading").remove();
 }
